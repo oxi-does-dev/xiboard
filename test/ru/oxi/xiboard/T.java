@@ -27,6 +27,9 @@ public class T {
         ok(WordUtil.wordBefore("дом ").isEmpty(), "после пробела слова нет");
         ok(WordUtil.wordBefore("don't").equals("don't"), "апостроф внутри слова");
         ok(WordUtil.normalize("Ёлка").equals("елка"), "ё нормализуется в е");
+        ok(WordUtil.fold("είναι").equals("ειναι"), "греческие ударения снимаются");
+        ok(WordUtil.fold("ς").equals("σ"), "конечная сигма сворачивается в σ");
+        ok(WordUtil.finalSigma("λογοσ").equals("λογος"), "конец слова получает ς");
         ok(WordUtil.applyCase("Прив", "привет").equals("Привет"), "Прив -> Привет");
         ok(WordUtil.applyCase("ПРИВ", "привет").equals("ПРИВЕТ"), "капс сохраняется");
         ok(WordUtil.applyCase("прив", "привет").equals("привет"), "строчные остаются");
@@ -118,6 +121,17 @@ public class T {
         String ipaText = KeyboardLayout.lettersOf(ipa);
         ok(ipaText.contains("ə") && ipaText.contains("ʃ"), "МФА: буквы и знаки");
 
+        List<List<KeyboardLayout.Key>> el = KeyboardLayout.rows(
+                "el", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        String elText = KeyboardLayout.lettersOf(el);
+        ok(elText.contains("ς"), "греческая раскладка: есть ς");
+        boolean elAccent = false;
+        for (KeyboardLayout.Key k : flat(el)) {
+            if ("α".equals(k.label) && "ά".equals(k.longOutput)) elAccent = true;
+        }
+        ok(elAccent, "греческая раскладка: долгое нажатие даёт ударение");
+        ok(KeyboardLayout.hasDictionary("el"), "греческий словарь подключён");
+
         List<KeyboardLayout.Key> customRow = new ArrayList<>();
         customRow.add(new KeyboardLayout.Key(KeyboardLayout.A_CHAR, "ж", "ж", 1f,
                 null, null, KeyboardLayout.ICON_NONE));
@@ -163,12 +177,20 @@ public class T {
                 StandardCharsets.UTF_8));
         lines.addAll(Files.readAllLines(Paths.get("assets/en_words.txt"),
                 StandardCharsets.UTF_8));
+        lines.addAll(Files.readAllLines(Paths.get("assets/el_words.txt"),
+                StandardCharsets.UTF_8));
         WordList wl = new WordList();
         wl.load(lines);
-        ok(wl.size() == 40000, "словарь: 40 000 слов (" + wl.size() + ")");
+        ok(wl.size() >= 55000, "словарь: " + wl.size() + " слов");
         ok(wl.isKnown("привет") && wl.isKnown("молоко") && wl.isKnown("hello"),
                 "частые слова на месте");
         ok(!wl.isKnown("малоко"), "опечатки в словаре нет");
+        ok(wl.isKnown("είναι") && wl.isKnown("ειναι"),
+                "греческое слово находится без ударений");
+
+        List<String> g1 = wl.suggest("ειν", 3, new HashMap<String,Integer>());
+        ok(!g1.isEmpty() && WordUtil.fold(g1.get(0)).startsWith("ειν"),
+                "греческая подсказка: " + (g1.isEmpty() ? "нет" : g1.get(0)));
 
         Map<String,Integer> none = new HashMap<>();
         List<String> s1 = wl.suggest("прив", 3, none);

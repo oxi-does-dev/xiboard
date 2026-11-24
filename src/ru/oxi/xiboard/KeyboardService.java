@@ -2,6 +2,7 @@ package ru.oxi.xiboard;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.media.AudioManager;
@@ -24,6 +25,9 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /** InputMethodService: ввод, подсказки, автозамена, личный словарь. */
 public class KeyboardService extends InputMethodService
@@ -47,6 +51,8 @@ public class KeyboardService extends InputMethodService
     private String enterLabel = "\u2192";
     private final List<String> suggestions = new ArrayList<>();
     private String stripKey;
+    private volatile int suggestGen;
+    private final ExecutorService suggestPool = Executors.newSingleThreadExecutor();
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -130,6 +136,11 @@ public class KeyboardService extends InputMethodService
                 Prefs.b(this, Prefs.NUMBER_ROW, false), enterLabel), shiftActive());
     }
 
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (root != null) applyConfig();
+    }
+
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         lang = normalizeLang(Prefs.lang(this));
@@ -184,6 +195,8 @@ public class KeyboardService extends InputMethodService
 
     @Override public void onDestroy() {
         if (sp != null) sp.unregisterOnSharedPreferenceChangeListener(this);
+        suggestGen++;
+        suggestPool.shutdownNow();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -216,7 +229,19 @@ public class KeyboardService extends InputMethodService
                 && ".!?\u2026:;".indexOf(text.charAt(0)) >= 0;
         boolean punct = text.length() == 1 && ".,;:!?\u2026".indexOf(text.charAt(0)) >= 0;
 
-        if (!wordChar) finishWord(punct);
+        // Если ς нажали в середине слова, следующая буква делает её σ.
+        if (letter && "el".equals(lang)) {
+            CharSequence prev = c.getTextBeforeCursor(1, 0);
+            if (prev != null && prev.length() == 1
+                    && prev.charAt(0) == '\u03C2') {
+                c.deleteSurroundingText(1, 0);
+                c.commitText("\u03C3", 1);
+            }
+        }
+        if (!wordChar) {
+            finishWord(punct);
+            finishSigma();
+        }
 
         c.commitText(text, 1);
 
@@ -239,6 +264,7 @@ public class KeyboardService extends InputMethodService
         InputConnection c = ic();
         if (c == null) return;
         finishWord(true);
+        finishSigma();
 
         String b = before(4);
         boolean doubled = Prefs.b(this, Prefs.DOUBLE_SPACE, true)
@@ -271,6 +297,7 @@ public class KeyboardService extends InputMethodService
         InputConnection c = ic();
         if (c == null) return;
         finishWord(true);
+        finishSigma();
         boolean handled = sendDefaultEditorAction(true);
         if (!handled) c.commitText("\n", 1);
         shiftLocked = false;
@@ -318,6 +345,7 @@ public class KeyboardService extends InputMethodService
 
     @Override public void onLang() {
         finishWord(false);
+        finishSigma();
         java.util.List<String> enabled = Prefs.enabledLangs(this);
         String next = lang;
         if (enabled.size() > 1) {
@@ -388,24 +416,65 @@ public class KeyboardService extends InputMethodService
         if (dict && Prefs.b(this, Prefs.LEARN, true)) words.learn(word);
     }
 
-    private void updateSuggestions() {
-        suggestions.clear();
-        boolean enabled = Prefs.b(this, Prefs.SUGGESTIONS, true);
-        if (enabled && page == KeyboardLayout.PAGE_LETTERS
-                && KeyboardLayout.hasDictionary(lang) && words.isReady()) {
-            String typed = WordUtil.wordBefore(before(40));
-            if (!typed.isEmpty()) {
-                int limit = Prefs.suggestionCount(this);
-                List<String> found = words.suggest(typed, limit + 1);
-                String normTyped = WordUtil.normalize(typed);
-                for (String w : found) {
-                    if (w.equals(normTyped)) continue;
-                    suggestions.add(WordUtil.applyCase(typed, w));
-                    if (suggestions.size() >= limit) break;
-                }
-            }
+    /** Греческое слово перед пробелом или знаком кончается на ς. */
+    private void finishSigma() {
+        if (!"el".equals(lang)) return;
+        InputConnection c = ic();
+        if (c == null) return;
+        CharSequence s = c.getTextBeforeCursor(1, 0);
+        if (s != null && s.length() == 1 && s.charAt(0) == '\u03C3') {
+            c.deleteSurroundingText(1, 0);
+            c.commitText("\u03C2", 1);
         }
-        refreshStrip();
+    }
+
+    private void updateSuggestions() {
+        final int gen = ++suggestGen;
+        boolean enabled = Prefs.b(this, Prefs.SUGGESTIONS, true);
+        if (!enabled || page != KeyboardLayout.PAGE_LETTERS
+                || !KeyboardLayout.hasDictionary(lang) || !words.isReady()) {
+            if (!suggestions.isEmpty()) {
+                suggestions.clear();
+                refreshStrip();
+            }
+            return;
+        }
+
+        final String typed = WordUtil.wordBefore(before(40));
+        if (typed.isEmpty()) {
+            if (!suggestions.isEmpty()) {
+                suggestions.clear();
+                refreshStrip();
+            }
+            return;
+        }
+
+        final int limit = Prefs.suggestionCount(this);
+        try {
+            suggestPool.execute(new Runnable() {
+                @Override public void run() {
+                    if (gen != suggestGen) return;
+                    List<String> found = words.suggest(typed, limit + 1);
+                    String normTyped = WordUtil.normalize(typed);
+                    final List<String> out = new ArrayList<>(limit);
+                    for (String w : found) {
+                        if (w.equals(normTyped)) continue;
+                        out.add(WordUtil.applyCase(typed, w));
+                        if (out.size() >= limit) break;
+                    }
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (gen != suggestGen) return;
+                            suggestions.clear();
+                            suggestions.addAll(out);
+                            refreshStrip();
+                        }
+                    });
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // сервис уже закрывается
+        }
     }
 
     private void refreshStrip() {
@@ -477,11 +546,12 @@ public class KeyboardService extends InputMethodService
         InputConnection c = ic();
         if (c == null) return;
         String typed = WordUtil.wordBefore(before(40));
+        String out = "el".equals(lang) ? WordUtil.finalSigma(word) : word;
         c.beginBatchEdit();
         if (!typed.isEmpty()) c.deleteSurroundingText(typed.length(), 0);
-        c.commitText(word + " ", 1);
+        c.commitText(out + " ", 1);
         c.endBatchEdit();
-        words.learn(word);
+        words.learn(out);
         shiftOnce = false;
         shiftLocked = false;
         rebuildRows();

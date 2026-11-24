@@ -36,9 +36,10 @@ final class Words {
         started = true;
         new Thread(new Runnable() {
             @Override public void run() {
-                List<String> lines = new ArrayList<>(45000);
+                List<String> lines = new ArrayList<>(65000);
                 read("ru_words.txt", lines);
                 read("en_words.txt", lines);
+                read("el_words.txt", lines);
                 list.load(lines);
                 synchronized (user) {
                     user.clear();

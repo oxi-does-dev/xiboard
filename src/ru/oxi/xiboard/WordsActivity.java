@@ -170,7 +170,7 @@ public class WordsActivity extends Activity {
         e.setSingleLine(true);
         e.setPadding(Ui.dp(this, 12), Ui.dp(this, 10),
                 Ui.dp(this, 12), Ui.dp(this, 10));
-        e.setBackground(Ui.rounded(this, theme.key, theme.border, 12, 1));
+        e.setBackground(Ui.rounded(this, theme.key, theme.border, 3, 1));
         return e;
     }
 

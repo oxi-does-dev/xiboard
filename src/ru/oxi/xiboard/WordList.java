@@ -10,20 +10,43 @@ import java.util.Map;
 
 /**
  * Встроенный словарь: алфавитный порядок, частота, подсказки, автозамена.
- * Без Android.
+ * Без Android. Ключи хранятся в свёрнутом виде: у греческого сняты
+ * ударения и конечная сигма приведена к σ, поэтому «ειναι» находит «είναι».
  */
 final class WordList {
 
     private static final String RU_ALPHABET = "абвгдежзийклмнопрстуфхцчшщъыьэюя";
     private static final String EN_ALPHABET = "abcdefghijklmnopqrstuvwxyz";
+    private static final String EL_ALPHABET = "αβγδεζηθικλμνξοπρστυφχψω";
 
+    private volatile String[] keys = new String[0];
     private volatile String[] words = new String[0];
     private volatile int[] counts = new int[0];
     private volatile Map<String, Integer> index = new HashMap<>();
 
+    private static final class Entry {
+        String display;
+        int best;
+        int count;
+
+        Entry(String display, int count) {
+            this.display = display;
+            this.best = count;
+            this.count = count;
+        }
+
+        void add(String word, int n) {
+            count += n;
+            if (n > best) {
+                best = n;
+                display = word;
+            }
+        }
+    }
+
     /** Строки вида «слово\tчастота». */
     void load(List<String> lines) {
-        Map<String, Integer> map = new HashMap<>();
+        Map<String, Entry> map = new HashMap<>();
         for (String line : lines) {
             if (line == null || line.isEmpty()) continue;
             int tab = line.indexOf('\t');
@@ -36,35 +59,43 @@ final class WordList {
             } catch (NumberFormatException e) {
                 continue;
             }
-            Integer old = map.get(w);
-            map.put(w, old == null ? c : old + c);
+            String key = WordUtil.fold(w);
+            if (key.isEmpty()) continue;
+            Entry old = map.get(key);
+            if (old == null) map.put(key, new Entry(w, c));
+            else old.add(w, c);
         }
 
         List<String> sorted = new ArrayList<>(map.keySet());
         Collections.sort(sorted);
+        String[] k = new String[sorted.size()];
         String[] w = new String[sorted.size()];
         int[] c = new int[sorted.size()];
         for (int i = 0; i < sorted.size(); i++) {
-            w[i] = sorted.get(i);
-            c[i] = map.get(w[i]);
+            String key = sorted.get(i);
+            Entry e = map.get(key);
+            k[i] = key;
+            w[i] = e.display;
+            c[i] = e.count;
         }
-        Map<String, Integer> idx = new HashMap<>(w.length * 2);
-        for (int i = 0; i < w.length; i++) idx.put(w[i], i);
-        index = idx;
+        Map<String, Integer> idx = new HashMap<>(k.length * 2);
+        for (int i = 0; i < k.length; i++) idx.put(k[i], i);
+        keys = k;
         words = w;
         counts = c;
+        index = idx;
     }
 
     int size() {
-        return words.length;
+        return keys.length;
     }
 
     boolean isKnown(String word) {
-        return index.containsKey(WordUtil.normalize(word));
+        return index.containsKey(WordUtil.fold(word));
     }
 
     int count(String word) {
-        Integer i = index.get(WordUtil.normalize(word));
+        Integer i = index.get(WordUtil.fold(word));
         return i == null ? 0 : counts[i];
     }
 
@@ -73,27 +104,39 @@ final class WordList {
      * встроенных, точное совпадение — выше всех.
      */
     List<String> suggest(String prefix, int limit, Map<String, Integer> user) {
-        String p = WordUtil.normalize(prefix);
+        String p = WordUtil.fold(prefix);
         if (p.isEmpty() || limit <= 0) return Collections.emptyList();
 
         Map<String, Long> score = new LinkedHashMap<>();
+        Map<String, String> display = new HashMap<>();
 
         if (user != null) {
             for (Map.Entry<String, Integer> e : user.entrySet()) {
-                String w = e.getKey();
+                String word = e.getKey();
+                String key = WordUtil.fold(word);
                 int n = e.getValue() == null ? 0 : e.getValue();
-                if (n < 2 || !w.startsWith(p)) continue;
-                score.put(w, 5_000_000L + n * 100L);
+                if (n < 2 || key.isEmpty() || !key.startsWith(p)) continue;
+                long s = 5_000_000L + n * 100L;
+                Long old = score.get(key);
+                if (old == null || old < s) {
+                    score.put(key, s);
+                    display.put(key, word);
+                }
             }
         }
 
         int i = lowerBound(p);
-        while (i < words.length && words[i].startsWith(p)) {
-            String w = words[i];
+        while (i < keys.length && keys[i].startsWith(p)) {
+            String key = keys[i];
             long s = counts[i];
-            if (w.equals(p)) s += 10_000_000L;
-            Long old = score.get(w);
-            if (old == null || old < s) score.put(w, s);
+            // Короткий префикс не должен вытаскивать случайное слово,
+            // совпавшее с ним целиком: для «ειν» важнее «είναι».
+            if (key.equals(p) && p.length() >= 4) s += 10_000_000L;
+            Long old = score.get(key);
+            if (old == null || old < s) {
+                score.put(key, s);
+                display.put(key, words[i]);
+            }
             i++;
         }
 
@@ -103,15 +146,17 @@ final class WordList {
                                          Map.Entry<String, Long> b) {
                 int c = Long.compare(b.getValue(), a.getValue());
                 if (c != 0) return c;
-                c = Integer.compare(a.getKey().length(), b.getKey().length());
+                String wa = display.get(a.getKey());
+                String wb = display.get(b.getKey());
+                c = Integer.compare(wa.length(), wb.length());
                 if (c != 0) return c;
-                return a.getKey().compareTo(b.getKey());
+                return wa.compareTo(wb);
             }
         });
 
         List<String> out = new ArrayList<>(limit);
-        for (int k = 0; k < all.size() && out.size() < limit; k++) {
-            out.add(all.get(k).getKey());
+        for (int n = 0; n < all.size() && out.size() < limit; n++) {
+            out.add(display.get(all.get(n).getKey()));
         }
         return out;
     }
@@ -122,17 +167,24 @@ final class WordList {
      * слова страдают меньше.
      */
     String correct(String word, Map<String, Integer> user) {
-        String w = WordUtil.normalize(word);
+        String w = WordUtil.fold(word);
         int minLength = WordUtil.isCyrillic(w) ? 5 : 4;
         if (w.length() < minLength || w.indexOf('-') >= 0 || w.indexOf('\'') >= 0) {
             return null;
         }
-        if (isKnown(w)) return null;
-        if (user != null && user.containsKey(w)) return null;
+        // Редкое слово из словаря может быть опечаткой: «helo» есть в
+        // субтитрах, но правильнее «hello». Доверяем только частым словам.
+        if (isKnown(w)) {
+            int trust = WordUtil.isCyrillic(w) ? 200
+                    : (WordUtil.isGreek(w) ? 80 : 1000);
+            if (count(w) >= trust) return null;
+        }
+        if (userCount(user, w) > 0) return null;
 
         String alphabet;
         if (WordUtil.isCyrillic(w)) alphabet = RU_ALPHABET;
         else if (WordUtil.isAsciiWord(w)) alphabet = EN_ALPHABET;
+        else if (WordUtil.isGreek(w)) alphabet = EL_ALPHABET;
         else return null;
 
         // Правка + вес: пропущенная буква и перестановка встречаются чаще,
@@ -168,10 +220,8 @@ final class WordList {
             int fc = count(c);
             if (fc <= 0) continue;
             long s = (long) fc * e.getValue() / 100L;
-            if (user != null) {
-                Integer u = user.get(c);
-                if (u != null && u >= 2) s += 2_000L + u * 100L;
-            }
+            int u = userCount(user, c);
+            if (u >= 2) s += 2_000L + u * 100L;
             found.add(new java.util.AbstractMap.SimpleEntry<>(c, s));
         }
         if (found.isEmpty()) return null;
@@ -189,7 +239,25 @@ final class WordList {
         long base = count(w);
         if (best.getValue() < 60) return null;
         if (best.getValue() < 3L * (base + 1L)) return null;
-        return best.getKey();
+        return displayOf(best.getKey());
+    }
+
+    private String displayOf(String key) {
+        Integer i = index.get(key);
+        return i == null ? null : words[i];
+    }
+
+    private static int userCount(Map<String, Integer> user, String folded) {
+        if (user == null) return 0;
+        Integer direct = user.get(folded);
+        if (direct != null) return direct;
+        int best = 0;
+        for (Map.Entry<String, Integer> e : user.entrySet()) {
+            if (!WordUtil.fold(e.getKey()).equals(folded)) continue;
+            int n = e.getValue() == null ? 0 : e.getValue();
+            if (n > best) best = n;
+        }
+        return best;
     }
 
     private static void put(Map<String, Integer> map, String word, int weight) {
@@ -198,11 +266,11 @@ final class WordList {
     }
 
     private int lowerBound(String prefix) {
-        String[] w = words;
-        int lo = 0, hi = w.length;
+        String[] k = keys;
+        int lo = 0, hi = k.length;
         while (lo < hi) {
             int mid = (lo + hi) >>> 1;
-            if (w[mid].compareTo(prefix) < 0) lo = mid + 1;
+            if (k[mid].compareTo(prefix) < 0) lo = mid + 1;
             else hi = mid;
         }
         return lo;

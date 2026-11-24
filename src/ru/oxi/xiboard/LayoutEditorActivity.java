@@ -185,7 +185,7 @@ public class LayoutEditorActivity extends Activity {
             TextView plus = Ui.text(this, "+", 18, theme.accent, true);
             plus.setGravity(Gravity.CENTER);
             plus.setBackground(Ui.rounded(this, Color.TRANSPARENT,
-                    theme.border, 8, 1));
+                    theme.border, 3, 1));
             plus.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     editKey(rowIndex, -1);
@@ -210,7 +210,7 @@ public class LayoutEditorActivity extends Activity {
         view.setPadding(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
         view.setBackground(Ui.rounded(this,
                 special ? theme.special : theme.key,
-                theme.border, 8, 1));
+                theme.border, 3, 1));
         return view;
     }
 
@@ -227,7 +227,7 @@ public class LayoutEditorActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 18), Ui.dp(this, 18),
                 Ui.dp(this, 18), Ui.dp(this, 14));
-        box.setBackground(Ui.rounded(this, theme.key, theme.border, 16, 1));
+        box.setBackground(Ui.rounded(this, theme.key, theme.border, 3, 1));
 
         box.addView(Ui.text(this, keyIndex < 0 ? "Новая клавиша" : "Клавиша",
                 20, theme.text, true));
@@ -388,7 +388,7 @@ public class LayoutEditorActivity extends Activity {
         e.setText(text);
         e.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
                 Ui.dp(this, 10), Ui.dp(this, 8));
-        e.setBackground(Ui.rounded(this, theme.bg, theme.border, 10, 1));
+        e.setBackground(Ui.rounded(this, theme.bg, theme.border, 3, 1));
         return e;
     }
 

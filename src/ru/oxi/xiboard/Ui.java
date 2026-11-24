@@ -74,8 +74,8 @@ final class Ui {
     static LinearLayout card(Context c, Theme t) {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
-        box.setBackground(rounded(c, t.key, t.border, 16, 1));
+        box.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        box.setBackground(rounded(c, t.key, t.border, 3, 1));
         return box;
     }
 
@@ -93,23 +93,27 @@ final class Ui {
     }
 
     static TextView sectionTitle(Context c, String s, Theme t) {
-        TextView tv = text(c, s, 19, t.text, true);
-        tv.setPadding(0, 0, 0, dp(c, 10));
+        TextView tv = text(c, s == null ? "" : s.toUpperCase(java.util.Locale.ROOT),
+                10, t.muted, true);
+        tv.setLetterSpacing(0.1f);
+        tv.setPadding(0, 0, 0, dp(c, 8));
         return tv;
     }
 
     static TextView label(Context c, String s, Theme t) {
-        TextView tv = text(c, s, 13, t.muted, false);
-        tv.setPadding(0, dp(c, 10), 0, dp(c, 4));
+        TextView tv = text(c, s, 11, t.muted, false);
+        tv.setLetterSpacing(0.06f);
+        tv.setPadding(0, dp(c, 12), 0, dp(c, 4));
         return tv;
     }
 
     static TextView pill(Context c, String s, Theme t, boolean filled) {
-        TextView tv = text(c, s, 14, filled ? t.onAccent : t.accent, true);
+        TextView tv = text(c, s, 13, filled ? t.accentText() : t.accent, true);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
-        tv.setBackground(rounded(c, filled ? t.accent : Color.TRANSPARENT,
-                filled ? Color.TRANSPARENT : t.accent, 12, 1));
+        tv.setLetterSpacing(0.03f);
+        tv.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
+        tv.setBackground(rounded(c, filled ? t.accentFill() : Color.TRANSPARENT,
+                filled ? t.accentStroke() : t.accent, 3, 1));
         tv.setClickable(true);
         tv.setFocusable(true);
         return tv;
@@ -123,10 +127,10 @@ final class Ui {
 
         LinearLayout texts = new LinearLayout(c);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView name = text(c, title, 15, t.text, false);
+        TextView name = text(c, title, 14, t.text, false);
         texts.addView(name);
         if (subtitle != null && !subtitle.isEmpty()) {
-            TextView sub = text(c, subtitle, 12, t.muted, false);
+            TextView sub = text(c, subtitle, 11, t.muted, false);
             sub.setPadding(0, dp(c, 2), 0, 0);
             texts.addView(sub);
         }
@@ -152,8 +156,8 @@ final class Ui {
 
     static void toast(Context c, String message) {
         TextView tv = text(c, message, 14, 0xFFFFFFFF, false);
-        tv.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
-        tv.setBackground(rounded(c, 0xF21A1A1A, 0x33FFFFFF, 12, 1));
+        tv.setPadding(dp(c, 14), dp(c, 10), dp(c, 14), dp(c, 10));
+        tv.setBackground(rounded(c, 0xF21A1A1A, 0x33FFFFFF, 3, 1));
         Toast toast = new Toast(c);
         toast.setView(tv);
         toast.setDuration(Toast.LENGTH_SHORT);
@@ -168,12 +172,12 @@ final class Ui {
 
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(a, 20), dp(a, 20), dp(a, 20), dp(a, 16));
-        box.setBackground(rounded(a, t.key, t.border, 18, 1));
+        box.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 14));
+        box.setBackground(rounded(a, t.key, t.border, 3, 1));
 
         TextView h = text(a, title, 20, t.text, true);
         box.addView(h);
-        TextView m = text(a, message, 14, t.muted, false);
+        TextView m = text(a, message, 13, t.muted, false);
         m.setPadding(0, dp(a, 10), 0, dp(a, 16));
         m.setLineSpacing(dp(a, 3), 1f);
         box.addView(m);

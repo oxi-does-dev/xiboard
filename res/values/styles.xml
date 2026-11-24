@@ -4,24 +4,24 @@
         <item name="android:fontFamily">@font/serif_regular</item>
         <item name="android:windowBackground">#000000</item>
         <item name="android:colorBackground">#000000</item>
-        <item name="android:colorAccent">#7ED957</item>
-        <item name="android:colorPrimary">#7ED957</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorPrimary">#FFFFFF</item>
         <item name="android:colorPrimaryDark">#000000</item>
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:textColorPrimary">#F4F1E8</item>
-        <item name="android:textColorSecondary">#9B958A</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9C9C9C</item>
         <item name="android:alertDialogTheme">@style/XiboardDialog</item>
     </style>
 
     <style name="XiboardDialog" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:fontFamily">@font/serif_regular</item>
-        <item name="android:colorAccent">#7ED957</item>
-        <item name="android:windowBackground">#121212</item>
-        <item name="android:textColorPrimary">#F4F1E8</item>
-        <item name="android:textColorSecondary">#9B958A</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:windowBackground">#050505</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9C9C9C</item>
         <item name="android:windowIsFloating">true</item>
     </style>
 </resources>

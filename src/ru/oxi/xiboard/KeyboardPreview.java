@@ -38,7 +38,7 @@ final class KeyboardPreview extends View {
         if (theme == null) return;
         float w = getWidth();
         float h = getHeight();
-        float radius = dp(14);
+        float radius = dp(3);
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.bg);
@@ -54,7 +54,7 @@ final class KeyboardPreview extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.strip);
         rect.set(pad, pad, w - pad, pad + stripH);
-        canvas.drawRoundRect(rect, dp(7), dp(7), paint);
+        canvas.drawRoundRect(rect, dp(3), dp(3), paint);
 
         paint.setColor(theme.muted);
         paint.setTextSize(dp(11));
@@ -75,7 +75,7 @@ final class KeyboardPreview extends View {
         };
         for (int r = 0; r < rows.length; r++) {
             int n = rows[r].length;
-            float gap = dp(4);
+            float gap = dp(2);
             float kw = (w - 2 * pad - (n - 1) * gap) / n;
             float x = pad;
             for (int i = 0; i < n; i++) {
@@ -83,17 +83,26 @@ final class KeyboardPreview extends View {
                 boolean accent = "→".equals(label) || "↑".equals(label);
                 rect.set(x, top, x + kw, top + rowH - dp(2));
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(accent ? theme.accent : theme.key);
-                canvas.drawRoundRect(rect, dp(6), dp(6), paint);
-                if (!accent) {
+                paint.setColor(accent
+                        ? (theme.outlineAccent ? theme.bg : theme.accent)
+                        : theme.key);
+                canvas.drawRoundRect(rect, dp(3), dp(3), paint);
+                if (accent && theme.outlineAccent) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(1.2f));
+                    paint.setColor(theme.accent);
+                    canvas.drawRoundRect(rect, dp(3), dp(3), paint);
+                } else if (!accent) {
                     paint.setStyle(Paint.Style.STROKE);
                     paint.setStrokeWidth(dp(0.8f));
                     paint.setColor(theme.border);
-                    canvas.drawRoundRect(rect, dp(6), dp(6), paint);
+                    canvas.drawRoundRect(rect, dp(3), dp(3), paint);
                 }
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(accent ? theme.onAccent : theme.text);
-                paint.setTextSize(Math.min(rowH * 0.54f, kw * 0.62f));
+                paint.setColor(accent
+                        ? (theme.outlineAccent ? theme.accent : theme.onAccent)
+                        : theme.text);
+                paint.setTextSize(Math.min(rowH * 0.58f, kw * 0.72f));
                 Paint.FontMetrics f = paint.getFontMetrics();
                 canvas.drawText(label, rect.centerX(),
                         rect.centerY() - (f.ascent + f.descent) / 2f, paint);

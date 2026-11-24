@@ -133,9 +133,10 @@ final class KeyboardLayout {
                 new String[]{"йцукенгшщзхъ", "фвапролдж", "ячсмитьбю"},
                 lp()));
 
-        add(new Lang("el", "Ελληνικά", "el_GR", "ΕΛ", true, false,
-                new String[]{"ερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ"},
-                lp()));
+        add(new Lang("el", "Ελληνικά", "el_GR", "ΕΛ", true, true,
+                new String[]{"ερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμς"},
+                lp("σ", "ς", "α", "ά", "ε", "έ", "η", "ή", "ι", "ί",
+                        "ο", "ό", "υ", "ύ", "ω", "ώ")));
 
         add(new Lang("de", "Deutsch", "de_DE", "DE", true, false,
                 new String[]{"qwertzuiopü", "asdfghjklöä", "yxcvbnmß"},
@@ -534,44 +535,45 @@ final class KeyboardLayout {
         List<List<Key>> rows = new ArrayList<>();
         rows.add(digits(false));
 
-        List<Key> row2 = new ArrayList<>();
-        String s2 = "@#$%&*-+()";
-        for (int i = 0; i < s2.length(); i++) {
-            String c = String.valueOf(s2.charAt(i));
-            String ll = null, lo = null;
-            if ("$".equals(c)) { ll = "€"; lo = "€"; }
-            else if ("-".equals(c)) { ll = "—"; lo = "—"; }
-            row2.add(new Key(A_CHAR, c, c, 1f, ll, lo, ICON_NONE));
-        }
-        rows.add(row2);
+        // Частые знаки — сразу, редкие — долгим нажатием.
+        rows.add(symRow(
+                new String[]{".", ",", "?", "!", "'", "\"", ":", ";", "(", ")"},
+                new String[]{"\u2026", "\u00B7", "\u00BF", "\u00A1", "\u2019",
+                        "\u00AB", "\u00BB", "\u2014", "\u2013", "]"}));
 
-        List<Key> row3 = new ArrayList<>();
-        String s3 = "[]{}<>/\\|~₽";
-        for (int i = 0; i < s3.length(); i++) {
-            String c = String.valueOf(s3.charAt(i));
-            String ll = null, lo = null;
-            if ("₽".equals(c)) { ll = "£"; lo = "£"; }
-            row3.add(new Key(A_CHAR, c, c, 1f, ll, lo, ICON_NONE));
-        }
-        rows.add(row3);
+        // Математика, деньги и путь.
+        rows.add(symRow(
+                new String[]{"+", "-", "/", "=", "%", "\u20AC", "$",
+                        "\u20BD", "\u2116", "\u00D7"},
+                new String[]{"\u00B1", "\u2013", "\u00F7", "\u2248",
+                        "\u2030", "\u00A3", "\u00A2", "\u00A5",
+                        "\u00A7", "\u00B7"}));
 
-        List<Key> row4 = new ArrayList<>();
-        String[] s4 = {".", ",", ":", ";", "!", "?", "\"", "'", "№", "…"};
-        String[] alt4 = {"…", ";", "·", ":", "¡", "¿", "«", "»", "§", "°"};
-        for (int i = 0; i < s4.length; i++) {
-            row4.add(new Key(A_CHAR, s4[i], s4[i], 1f, alt4[i], alt4[i], ICON_NONE));
-        }
-        rows.add(row4);
+        // Скобки и служебные знаки.
+        rows.add(symRow(
+                new String[]{"@", "#", "&", "*", "[", "]", "{", "}", "_", "|"},
+                new String[]{"\u00A9", "\u00AE", "\u2122", "\u2020", "<",
+                        ">", "\u3008", "\u3009", "~", "\\"}));
 
         List<Key> controls = new ArrayList<>();
-        controls.add(new Key(A_ABC, "АБВ", "", 1.2f, null, null, ICON_NONE));
+        controls.add(new Key(A_ABC, "\u0410\u0411\u0412", "", 1.2f, null, null, ICON_NONE));
         controls.add(new Key(A_EMOJI, "", "", 1.1f, null, null, ICON_EMOJI));
-        controls.add(new Key(A_SPACE, "пробел", " ", 3.2f, null, null, ICON_NONE));
+        controls.add(new Key(A_SPACE, "\u043F\u0440\u043E\u0431\u0435\u043B", " ", 3.2f,
+                null, null, ICON_NONE));
         controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.3f, null, null, ICON_NONE));
         controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
                 1.3f, null, null, ICON_NONE));
         rows.add(controls);
         return rows;
+    }
+
+    private static List<Key> symRow(String[] labels, String[] alt) {
+        List<Key> row = new ArrayList<>();
+        for (int i = 0; i < labels.length; i++) {
+            String a = i < alt.length ? alt[i] : null;
+            row.add(new Key(A_CHAR, labels[i], labels[i], 1f, a, a, ICON_NONE));
+        }
+        return row;
     }
 
     private static List<List<Key>> emoji(String enterLabel) {

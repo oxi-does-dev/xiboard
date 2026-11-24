@@ -33,7 +33,7 @@ public class SettingsActivity extends Activity {
 
     private SharedPreferences sp;
     private Theme theme;
-    private int themeIndex;
+    private int themeMode;
     private int accent;
 
     private ScrollView scroll;
@@ -49,9 +49,9 @@ public class SettingsActivity extends Activity {
         super.onCreate(state);
         sp = Prefs.of(this);
         new LayoutStore(this).load();
-        themeIndex = Prefs.theme(this);
+        themeMode = Prefs.themeMode(this);
         accent = Prefs.accent(this);
-        theme = Theme.of(themeIndex, accent);
+        theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
         shownLang = Prefs.activeLang(this);
         shownEnabled = Prefs.enabledLangs(this).toString();
         shownCustoms = KeyboardLayout.customs().size();
@@ -63,8 +63,8 @@ public class SettingsActivity extends Activity {
 
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(Ui.dp(this, 18), Ui.dp(this, 16),
-                Ui.dp(this, 18), Ui.dp(this, 40));
+        page.setPadding(Ui.dp(this, 16), Ui.dp(this, 14),
+                Ui.dp(this, 16), Ui.dp(this, 34));
         scroll.addView(page, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -77,6 +77,12 @@ public class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         new LayoutStore(this).load();
+        Theme fresh = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
+        if (fresh.bg != theme.bg || fresh.accent != theme.accent) {
+            theme = fresh;
+            rebuild();
+            return;
+        }
         String lang = Prefs.activeLang(this);
         String enabled = Prefs.enabledLangs(this).toString();
         int customs = KeyboardLayout.customs().size();
@@ -128,18 +134,26 @@ public class SettingsActivity extends Activity {
         SpannableString logo = new SpannableString("xiboard");
         logo.setSpan(new ForegroundColorSpan(theme.accent), 0, 2,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView title = Ui.text(this, logo, 36, theme.text, true);
+        TextView title = Ui.text(this, logo, 30, theme.text, true);
         page.addView(title);
-        TextView sub = Ui.text(this, "настройки", 14,
-                theme.muted, false);
-        sub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        TextView sub = Ui.text(this, "НАСТРОЙКИ", 10,
+                theme.muted, true);
+        sub.setLetterSpacing(0.12f);
+        sub.setPadding(0, Ui.dp(this, 4), 0, 0);
         page.addView(sub);
+
+        View rule = new View(this);
+        rule.setBackgroundColor(theme.border);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1));
+        rlp.topMargin = Ui.dp(this, 12);
+        page.addView(rule, rlp);
 
         preview = new KeyboardPreview(this);
         preview.setTheme(theme);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 156));
-        plp.topMargin = Ui.dp(this, 16);
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 150));
+        plp.topMargin = Ui.dp(this, 12);
         page.addView(preview, plp);
 
         addCard(connectionCard());
@@ -156,7 +170,7 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 12);
+        lp.topMargin = Ui.dp(this, 10);
         page.addView(card, lp);
     }
 
@@ -228,10 +242,10 @@ public class SettingsActivity extends Activity {
             statusView.setTextColor(theme.accent);
         } else if (enabled) {
             statusView.setText("включена, не выбрана");
-            statusView.setTextColor(0xFFFFB454);
+            statusView.setTextColor(theme.amber);
         } else {
             statusView.setText("не включена");
-            statusView.setTextColor(0xFFFF6B5E);
+            statusView.setTextColor(theme.red);
         }
     }
 
@@ -255,10 +269,10 @@ public class SettingsActivity extends Activity {
         }
 
         final Spinner spinner = new Spinner(this);
-        spinner.setBackground(Ui.rounded(this, theme.bg, theme.border, 10, 1));
+        spinner.setBackground(Ui.rounded(this, theme.bg, theme.border, 3, 1));
         spinner.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         spinner.setPopupBackgroundDrawable(
-                Ui.rounded(this, theme.key, theme.border, 12, 1));
+                Ui.rounded(this, theme.key, theme.border, 3, 1));
         spinner.setAdapter(new BaseAdapter() {
             @Override public int getCount() {
                 return ids.size();
@@ -292,7 +306,7 @@ public class SettingsActivity extends Activity {
         card.addView(spinner);
 
         TextView note = Ui.text(this,
-                "Русский и английский: словарь и автозамена. Остальные: только ввод.",
+                "Русский, английский и греческий: словарь и автозамена. Остальные: только ввод.",
                 12, theme.muted, false);
         note.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 12));
         note.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -341,22 +355,34 @@ public class SettingsActivity extends Activity {
         card.addView(Ui.sectionTitle(this, "Тема", theme));
 
         card.addView(Ui.label(this, "Палитра", theme));
-        LinearLayout palettes = Ui.row(this);
-        for (int i = 0; i < Theme.NAMES.length; i++) {
-            View chip = paletteChip(i);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.leftMargin = Ui.dp(this, 6);
-            palettes.addView(chip, lp);
+        LinearLayout palettes = new LinearLayout(this);
+        palettes.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < Theme.NAMES.length; i += 2) {
+            LinearLayout line = Ui.row(this);
+            if (i > 0) line.setPadding(0, Ui.dp(this, 6), 0, 0);
+            for (int j = i; j < Math.min(i + 2, Theme.NAMES.length); j++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j > i) lp.leftMargin = Ui.dp(this, 6);
+                line.addView(paletteChip(j), lp);
+            }
+            if (i + 1 >= Theme.NAMES.length) {
+                // Нечётное число тем: пустая ячейка не даёт последней
+                // карточке растянуться на всю ширину.
+                line.addView(new View(this), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            palettes.addView(line);
         }
         card.addView(palettes);
 
         card.addView(Ui.label(this, "Акцент: " + Theme.ACCENT_NAMES[accent], theme));
-        LinearLayout accents = Ui.row(this);
-        for (int i = 0; i < Theme.ACCENT_NAMES.length; i++) {
-            accents.addView(accentDot(i), new LinearLayout.LayoutParams(
-                    0, Ui.dp(this, 38), 1f));
-        }
+        LinearLayout accents = new LinearLayout(this);
+        accents.setOrientation(LinearLayout.VERTICAL);
+        accents.addView(accentRow(0, 6));
+        LinearLayout second = accentRow(6, Theme.ACCENT_NAMES.length);
+        second.setPadding(0, Ui.dp(this, 4), 0, 0);
+        accents.addView(second);
         card.addView(accents);
 
         final TextView heightLabel = Ui.text(this,
@@ -386,8 +412,8 @@ public class SettingsActivity extends Activity {
     }
 
     private View paletteChip(final int index) {
-        final Theme p = Theme.of(index, accent);
-        boolean selected = index == themeIndex;
+        final Theme p = Theme.of(index, accent, Theme.night(SettingsActivity.this));
+        boolean selected = index == themeMode;
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -395,7 +421,7 @@ public class SettingsActivity extends Activity {
         box.setPadding(Ui.dp(this, 6), Ui.dp(this, 9),
                 Ui.dp(this, 6), Ui.dp(this, 9));
         box.setBackground(Ui.rounded(this, selected ? p.bg : theme.strip,
-                selected ? theme.accent : theme.border, 12, selected ? 2 : 1));
+                selected ? theme.accent : theme.border, 3, 1));
 
         // Текст выбранной палитры берём из неё же: иначе светлая «Бумага»
         // на тёмной теме даёт светлый текст на светлом фоне.
@@ -422,9 +448,9 @@ public class SettingsActivity extends Activity {
         box.setFocusable(true);
         box.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                themeIndex = index;
+                themeMode = index;
                 sp.edit().putInt(Prefs.THEME, index).apply();
-                theme = Theme.of(themeIndex, accent);
+                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
                 rebuild();
             }
         });
@@ -434,7 +460,7 @@ public class SettingsActivity extends Activity {
     private View accentDot(final int index) {
         FrameLayout holder = new FrameLayout(this);
         View dot = new View(this);
-        int color = Theme.accentColor(index);
+        int color = Theme.accentColor(index, theme.accent);
         boolean selected = index == accent;
         dot.setBackground(Ui.circle(this, color,
                 selected ? theme.text : Color.TRANSPARENT, 2));
@@ -448,11 +474,26 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 accent = index;
                 sp.edit().putInt(Prefs.ACCENT, index).apply();
-                theme = Theme.of(themeIndex, accent);
+                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
                 rebuild();
             }
         });
         return holder;
+    }
+
+    private LinearLayout accentRow(int from, int to) {
+        LinearLayout row = Ui.row(this);
+        int count = to - from;
+        for (int i = from; i < to; i++) {
+            row.addView(accentDot(i), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 36), 1f));
+        }
+        // Последний ряд короче — пустая ячейка держит размер точек.
+        for (int i = count; i < 6; i++) {
+            row.addView(new View(this), new LinearLayout.LayoutParams(
+                    0, Ui.dp(this, 36), 1f));
+        }
+        return row;
     }
 
     private void tintSeek(SeekBar bar) {
@@ -570,7 +611,7 @@ public class SettingsActivity extends Activity {
         card.addView(learnedView);
 
         TextView builtIn = Ui.text(this,
-                "Встроенный словарь: 25 000 русских, 15 000 английских слов.",
+                "Встроенный словарь: 47 000 русских, 30 000 английских, 20 000 греческих слов.",
                 13, theme.muted, false);
         builtIn.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         builtIn.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -639,9 +680,9 @@ public class SettingsActivity extends Activity {
                         "Сбросить", new Runnable() {
                             @Override public void run() {
                                 sp.edit().clear().apply();
-                                themeIndex = Prefs.theme(SettingsActivity.this);
+                                themeMode = Prefs.themeMode(SettingsActivity.this);
                                 accent = Prefs.accent(SettingsActivity.this);
-                                theme = Theme.of(themeIndex, accent);
+                                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
                                 rebuild();
                                 Ui.toast(SettingsActivity.this, "настройки сброшены");
                             }
@@ -657,7 +698,7 @@ public class SettingsActivity extends Activity {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
             return p.versionName + " (" + p.versionCode + ")";
         } catch (Exception e) {
-            return "1.1";
+            return "1.2";
         }
     }
 }

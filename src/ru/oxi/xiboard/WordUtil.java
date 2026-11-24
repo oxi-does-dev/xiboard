@@ -30,6 +30,61 @@ final class WordUtil {
         return s;
     }
 
+    private static final String GREEK_ACCENTED = "άέήίόύώϊϋΐΰ";
+    private static final String GREEK_PLAIN    = "αεηιουωιυιυ";
+
+    /**
+     * Ключ для словаря: нижний регистр, греческие ударения и диерезис
+     * сняты, конечная сигма ς приведена к σ. Буква ё не трогается —
+     * иначе русские слова с ё и е склеиваются.
+     */
+    static String fold(String word) {
+        if (word == null) return "";
+        String s = word.toLowerCase(Locale.ROOT).replace('\u2019', '\'');
+        StringBuilder b = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            char r = c;
+            if (c == '\u03C2') {
+                r = '\u03C3';                       // ς -> σ
+            } else {
+                int k = GREEK_ACCENTED.indexOf(c);
+                if (k >= 0) r = GREEK_PLAIN.charAt(k);
+            }
+            if (b == null) {
+                if (r == c) continue;
+                b = new StringBuilder(s.length());
+                b.append(s, 0, i);
+            }
+            b.append(r);
+        }
+        return b == null ? s : b.toString();
+    }
+
+    static boolean isGreek(String s) {
+        boolean any = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= '\u0370' && c <= '\u03FF')
+                    || (c >= '\u1F00' && c <= '\u1FFF')) {
+                any = true;
+            } else if (Character.isLetter(c)) {
+                return false;
+            }
+        }
+        return any;
+    }
+
+    /** Конечная сигма: слово перед пробелом или знаком кончается на ς. */
+    static String finalSigma(String word) {
+        if (word == null || word.isEmpty()) return word;
+        int n = word.length();
+        if (word.charAt(n - 1) == '\u03C3') {
+            return word.substring(0, n - 1) + '\u03C2';
+        }
+        return word;
+    }
+
     static boolean hasLetter(String s) {
         if (s == null) return false;
         for (int i = 0; i < s.length(); i++) {

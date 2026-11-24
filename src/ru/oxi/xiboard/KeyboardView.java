@@ -100,12 +100,12 @@ final class KeyboardView extends View {
         serif = context.getResources().getFont(R.font.serif_regular);
         paint.setTypeface(serif);
         paint.setTextAlign(Paint.Align.CENTER);
-        swipeThreshold = dp(30);
-        radius = dp(9);
-        gapX = dp(4);
-        gapY = dp(6);
-        padX = dp(4);
-        padY = dp(4);
+        swipeThreshold = dp(48);
+        radius = dp(4);
+        gapX = dp(2);
+        gapY = dp(3);
+        padX = dp(2);
+        padY = dp(2);
         baseRowHeight = dp(54);
         rowHeight = baseRowHeight;
     }
@@ -227,16 +227,27 @@ final class KeyboardView extends View {
         boolean down = k == pressed;
 
         int fill;
-        if (accent) fill = down ? dim(theme.accent) : theme.accent;
-        else if (special) fill = down ? theme.specialPressed : theme.special;
-        else fill = down ? theme.keyPressed : theme.key;
+        if (accent) {
+            fill = theme.outlineAccent
+                    ? (down ? theme.specialPressed : theme.bg)
+                    : (down ? dim(theme.accent) : theme.accent);
+        } else if (special) {
+            fill = down ? theme.specialPressed : theme.special;
+        } else {
+            fill = down ? theme.keyPressed : theme.key;
+        }
 
         tmp.set(r);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(fill);
         canvas.drawRoundRect(tmp, radius, radius, paint);
 
-        if (borders && !accent) {
+        if (accent && theme.outlineAccent) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp(1.2f)));
+            paint.setColor(theme.accent);
+            canvas.drawRoundRect(tmp, radius, radius, paint);
+        } else if (borders && !accent) {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f, dp(0.8f)));
             paint.setColor(theme.border);
@@ -256,20 +267,20 @@ final class KeyboardView extends View {
         paint.setTypeface(emoji ? Typeface.DEFAULT : serif);
 
         int color;
-        if (accent) color = theme.onAccent;
+        if (accent) color = theme.outlineAccent ? theme.accent : theme.onAccent;
         else if (k.action == KeyboardLayout.A_SPACE) color = theme.muted;
         else color = theme.text;
         paint.setColor(color);
         paint.setStyle(Paint.Style.FILL);
 
-        float size = rowHeight * (emoji ? 0.44f
-                : label.length() == 1 ? 0.54f
-                : label.length() == 2 ? 0.38f : 0.28f);
-        float widthRatio = label.length() == 1 ? 0.72f
-                : label.length() == 2 ? 0.52f : 0.40f;
+        float size = rowHeight * (emoji ? 0.46f
+                : label.length() == 1 ? 0.60f
+                : label.length() == 2 ? 0.42f : 0.30f);
+        float widthRatio = label.length() == 1 ? 0.80f
+                : label.length() == 2 ? 0.58f : 0.44f;
         size = Math.min(size, r.width() * widthRatio);
         paint.setTextSize(size);
-        float limit = r.width() - dp(8);
+        float limit = r.width() - dp(6);
         while (paint.measureText(label) > limit && size > dp(10)) {
             size -= dp(0.5f);
             paint.setTextSize(size);
@@ -351,7 +362,31 @@ final class KeyboardView extends View {
                 if (line[i] != null && line[i].contains(x, y)) return row.get(i);
             }
         }
-        return null;
+        // Попадание в щель между клавишами: отдаём ближайшей клавише,
+        // чтобы на клавиатуре не было мёртвых зон.
+        KeyboardLayout.Key nearest = null;
+        float best = Float.MAX_VALUE;
+        for (int r = 0; r < rowsCount; r++) {
+            RectF[] line = rects[r];
+            if (line == null) continue;
+            List<KeyboardLayout.Key> row = rows.get(r);
+            int keys = Math.min(line.length, row.size());
+            for (int i = 0; i < keys; i++) {
+                RectF box = line[i];
+                if (box == null) continue;
+                float dx = x < box.left ? box.left - x
+                        : (x > box.right ? x - box.right : 0);
+                float dy = y < box.top ? box.top - y
+                        : (y > box.bottom ? y - box.bottom : 0);
+                float d = dx * dx + dy * dy;
+                if (d < best) {
+                    best = d;
+                    nearest = row.get(i);
+                }
+            }
+        }
+        float limit = dp(14);
+        return best <= limit * limit ? nearest : null;
     }
 
     private RectF rectOf(KeyboardLayout.Key key) {

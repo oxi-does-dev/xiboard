@@ -11,8 +11,9 @@ final class Prefs {
 
     static final String NAME = "xiboard";
 
-    static final String THEME = "theme";
-    static final String ACCENT = "accent";
+    static final String THEME = "palette";
+    static final String ACCENT = "accent2";
+    private static final String OLD_THEME = "theme";
     static final String HEIGHT = "height";
     static final String NUMBER_ROW = "number_row";
     static final String BORDERS = "borders";
@@ -42,8 +43,24 @@ final class Prefs {
         return c.getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
 
+    /** Выбранный режим: 0 — как в системе, 1..6 — палитры. */
+    static int themeMode(Context c) {
+        SharedPreferences p = of(c);
+        if (!p.contains(THEME)) {
+            int old = p.getInt(OLD_THEME, Theme.DEFAULT);
+            int mapped;
+            if (old == 0) mapped = Theme.BLACK;
+            else if (old == 2) mapped = Theme.LIGHT;
+            else mapped = Theme.DARK;
+            p.edit().putInt(THEME, mapped).apply();
+            return mapped;
+        }
+        return clamp(p.getInt(THEME, Theme.DEFAULT), 0, Theme.NAMES.length - 1);
+    }
+
+    /** Разрешённая палитра: для «как в системе» учитывает ночной режим. */
     static int theme(Context c) {
-        return clamp(of(c).getInt(THEME, 0), 0, Theme.NAMES.length - 1);
+        return Theme.resolve(themeMode(c), Theme.night(c));
     }
 
     static int accent(Context c) {
@@ -134,7 +151,7 @@ final class Prefs {
     }
 
     static Theme theme(Context c, int theme, int accent) {
-        return Theme.of(theme, accent);
+        return Theme.of(theme, accent, Theme.night(c));
     }
 
     static int clamp(int v, int lo, int hi) {
