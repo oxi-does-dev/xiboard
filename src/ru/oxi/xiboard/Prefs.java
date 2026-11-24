@@ -3,6 +3,9 @@ package ru.oxi.xiboard;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** Настройки: ключи, значения по умолчанию, границы. */
 final class Prefs {
 
@@ -25,9 +28,10 @@ final class Prefs {
     static final String SWIPE_SPACE = "swipe_space";
     static final String LEARN = "learn";
     static final String LANG = "lang";
+    static final String LANGS = "langs";
 
-    static final int HEIGHT_MIN = 42;
-    static final int HEIGHT_MAX = 72;
+    static final int HEIGHT_MIN = 44;
+    static final int HEIGHT_MAX = 78;
     static final int VIBRATE_MIN = 8;
     static final int VIBRATE_MAX = 36;
 
@@ -47,7 +51,7 @@ final class Prefs {
     }
 
     static int height(Context c) {
-        return clamp(of(c).getInt(HEIGHT, 54), HEIGHT_MIN, HEIGHT_MAX);
+        return clamp(of(c).getInt(HEIGHT, 58), HEIGHT_MIN, HEIGHT_MAX);
     }
 
     static int vibrateMs(Context c) {
@@ -64,7 +68,69 @@ final class Prefs {
 
     static String lang(Context c) {
         String s = of(c).getString(LANG, "ru");
-        return "en".equals(s) ? "en" : "ru";
+        return s == null || s.trim().isEmpty() ? "ru" : s;
+    }
+
+    /** Включённые раскладки: по ним идёт переключение клавишей языка. */
+    static List<String> enabledLangs(Context c) {
+        String raw = of(c).getString(LANGS, "ru,en");
+        List<String> all = KeyboardLayout.letterIds();
+        List<String> out = new ArrayList<>();
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                String id = part.trim();
+                if (!id.isEmpty() && all.contains(id) && !out.contains(id)) {
+                    out.add(id);
+                }
+            }
+        }
+        if (out.isEmpty()) out.add("ru");
+        return out;
+    }
+
+    static void setEnabledLangs(Context c, List<String> ids) {
+        List<String> all = KeyboardLayout.letterIds();
+        List<String> out = new ArrayList<>();
+        if (ids != null) {
+            for (String id : ids) {
+                if (id != null && all.contains(id) && !out.contains(id)) out.add(id);
+            }
+        }
+        if (out.isEmpty()) out.add("ru");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < out.size(); i++) {
+            if (i > 0) b.append(',');
+            b.append(out.get(i));
+        }
+        of(c).edit().putString(LANGS, b.toString()).apply();
+    }
+
+    static void enableLang(Context c, String id) {
+        List<String> ids = enabledLangs(c);
+        if (!ids.contains(id)) {
+            ids.add(id);
+            setEnabledLangs(c, ids);
+        }
+    }
+
+    static void disableLang(Context c, String id) {
+        List<String> ids = enabledLangs(c);
+        if (ids.size() <= 1) return;
+        if (ids.remove(id)) setEnabledLangs(c, ids);
+    }
+
+    /** Текущая включённая раскладка; если сохранённая выключена — первая. */
+    static String activeLang(Context c) {
+        List<String> ids = enabledLangs(c);
+        String current = lang(c);
+        return ids.contains(current) ? current : ids.get(0);
+    }
+
+    /** Выбор языка; выключенная раскладка автоматически включается. */
+    static void setLang(Context c, String id) {
+        if (id == null || id.trim().isEmpty()) return;
+        enableLang(c, id);
+        of(c).edit().putString(LANG, id).apply();
     }
 
     static Theme theme(Context c, int theme, int accent) {

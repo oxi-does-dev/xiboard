@@ -74,6 +74,70 @@ public class T {
         List<List<KeyboardLayout.Key>> en = KeyboardLayout.rows("en", KeyboardLayout.PAGE_LETTERS, false, false, "→");
         ok(KeyboardLayout.lettersOf(en).length() == 26, "EN: 26 букв");
 
+        List<String> ids = KeyboardLayout.letterIds();
+        ok(ids.size() >= 40, "раскладок в каталоге: " + ids.size());
+        int broken = 0;
+        for (String id : ids) {
+            List<List<KeyboardLayout.Key>> rows = KeyboardLayout.rows(
+                    id, KeyboardLayout.PAGE_LETTERS, false, false, "→");
+            if (rows.isEmpty()
+                    || !hasAction(rows, KeyboardLayout.A_SPACE)
+                    || !hasAction(rows, KeyboardLayout.A_ENTER)
+                    || !hasAction(rows, KeyboardLayout.A_BACKSPACE)) {
+                broken++;
+                System.out.println("     нет управления: " + id);
+            }
+            for (KeyboardLayout.Key k : flat(rows)) {
+                if (k.action == KeyboardLayout.A_CHAR && k.label.isEmpty()) {
+                    broken++;
+                    System.out.println("     пустая клавиша: " + id);
+                }
+            }
+        }
+        ok(broken == 0, "все раскладки собираются");
+
+        int duplicates = 0;
+        for (String id : ids) {
+            if (id.startsWith("custom:")) continue;
+            Set<Character> seen = new HashSet<>();
+            for (KeyboardLayout.Key k : flat(KeyboardLayout.rows(
+                    id, KeyboardLayout.PAGE_LETTERS, false, false, "→"))) {
+                if (k.action != KeyboardLayout.A_CHAR || k.label.length() != 1) continue;
+                char c = k.label.charAt(0);
+                if (!Character.isLetter(c)) continue;
+                if (!seen.add(c)) {
+                    duplicates++;
+                    System.out.println("     повтор: " + id + " " + c);
+                }
+            }
+        }
+        ok(duplicates == 0, "в раскладках нет повторяющихся букв");
+
+        List<List<KeyboardLayout.Key>> ipa = KeyboardLayout.rows(
+                "ipa", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        String ipaText = KeyboardLayout.lettersOf(ipa);
+        ok(ipaText.contains("ə") && ipaText.contains("ʃ"), "МФА: буквы и знаки");
+
+        List<KeyboardLayout.Key> customRow = new ArrayList<>();
+        customRow.add(new KeyboardLayout.Key(KeyboardLayout.A_CHAR, "ж", "ж", 1f,
+                null, null, KeyboardLayout.ICON_NONE));
+        List<List<KeyboardLayout.Key>> customRows = new ArrayList<>();
+        customRows.add(customRow);
+        KeyboardLayout.putCustom(new KeyboardLayout.Custom("test", "Тест", true, customRows));
+        List<List<KeyboardLayout.Key>> custom = KeyboardLayout.rows(
+                "custom:test", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        ok(hasAction(custom, KeyboardLayout.A_SPACE)
+                && hasAction(custom, KeyboardLayout.A_ENTER)
+                && hasAction(custom, KeyboardLayout.A_BACKSPACE),
+                "своя раскладка получает управление");
+        boolean customCaps = false;
+        for (KeyboardLayout.Key k : flat(KeyboardLayout.rows(
+                "custom:test", KeyboardLayout.PAGE_LETTERS, true, false, "→"))) {
+            if ("Ж".equals(k.label)) customCaps = true;
+        }
+        ok(customCaps, "своя раскладка переводится в верхний регистр");
+        KeyboardLayout.removeCustom("test");
+
         List<List<KeyboardLayout.Key>> sym = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_SYMBOLS, false, false, "→");
         ok(sym.size() == 5, "символы: 5 рядов");
         boolean ruble = false, emojiKey = false;

@@ -17,11 +17,16 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
+
+import java.util.List;
 
 /** Настройки: тема, клавиши, ввод, словарь. */
 public class SettingsActivity extends Activity {
@@ -36,13 +41,20 @@ public class SettingsActivity extends Activity {
     private TextView statusView;
     private TextView learnedView;
     private KeyboardPreview preview;
+    private String shownLang;
+    private String shownEnabled;
+    private int shownCustoms;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         sp = Prefs.of(this);
+        new LayoutStore(this).load();
         themeIndex = Prefs.theme(this);
         accent = Prefs.accent(this);
         theme = Theme.of(themeIndex, accent);
+        shownLang = Prefs.activeLang(this);
+        shownEnabled = Prefs.enabledLangs(this).toString();
+        shownCustoms = KeyboardLayout.customs().size();
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -64,6 +76,18 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        new LayoutStore(this).load();
+        String lang = Prefs.activeLang(this);
+        String enabled = Prefs.enabledLangs(this).toString();
+        int customs = KeyboardLayout.customs().size();
+        if (!lang.equals(shownLang) || !enabled.equals(shownEnabled)
+                || customs != shownCustoms) {
+            shownLang = lang;
+            shownEnabled = enabled;
+            shownCustoms = customs;
+            rebuild();
+            return;
+        }
         updateStatus();
         updateLearned();
     }
@@ -119,6 +143,7 @@ public class SettingsActivity extends Activity {
         page.addView(preview, plp);
 
         addCard(connectionCard());
+        addCard(layoutCard());
         addCard(themeCard());
         addCard(keysCard());
         addCard(inputCard());
@@ -214,6 +239,99 @@ public class SettingsActivity extends Activity {
         if (learnedView == null) return;
         int n = WordStore.count(this);
         learnedView.setText("Личных слов: " + n);
+    }
+
+    // ------------------------------------------------------------- раскладка
+
+    private View layoutCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Раскладка", theme));
+
+        final List<String> ids = Prefs.enabledLangs(this);
+        String current = Prefs.activeLang(this);
+        int selected = 0;
+        for (int i = 0; i < ids.size(); i++) {
+            if (ids.get(i).equals(current)) selected = i;
+        }
+
+        final Spinner spinner = new Spinner(this);
+        spinner.setBackground(Ui.rounded(this, theme.bg, theme.border, 10, 1));
+        spinner.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        spinner.setPopupBackgroundDrawable(
+                Ui.rounded(this, theme.key, theme.border, 12, 1));
+        spinner.setAdapter(new BaseAdapter() {
+            @Override public int getCount() {
+                return ids.size();
+            }
+            @Override public Object getItem(int position) {
+                return ids.get(position);
+            }
+            @Override public long getItemId(int position) {
+                return position;
+            }
+            @Override public View getView(int position, View old, ViewGroup parent) {
+                return layoutName(ids.get(position), false);
+            }
+            @Override public View getDropDownView(int position, View old, ViewGroup parent) {
+                return layoutName(ids.get(position), true);
+            }
+        });
+        spinner.setSelection(selected, false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                String value = ids.get(position);
+                if (!value.equals(Prefs.lang(SettingsActivity.this))) {
+                    Prefs.setLang(SettingsActivity.this, value);
+                    shownLang = value;
+                    rebuild();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        card.addView(spinner);
+
+        TextView note = Ui.text(this,
+                "Русский и английский: словарь и автозамена. Остальные: только ввод.",
+                12, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 12));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        LinearLayout buttons = Ui.row(this);
+        TextView languages = Ui.pill(this, "Языки", theme, true);
+        languages.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this,
+                        LanguagesActivity.class));
+            }
+        });
+        buttons.addView(languages);
+
+        TextView create = Ui.pill(this, "Создать", theme, false);
+        LinearLayout.LayoutParams createLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        createLp.leftMargin = Ui.dp(this, 8);
+        create.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this,
+                        LayoutEditorActivity.class));
+            }
+        });
+        buttons.addView(create, createLp);
+        card.addView(buttons);
+        return card;
+    }
+
+    private TextView layoutName(String id, boolean dropDown) {
+        String name = KeyboardLayout.name(id);
+        if (!dropDown) name = name + "  \u25BE";
+        TextView tv = Ui.text(this, name, 15, theme.text, false);
+        tv.setPadding(Ui.dp(this, 10), Ui.dp(this, 10),
+                Ui.dp(this, 10), Ui.dp(this, 10));
+        if (dropDown) tv.setBackgroundColor(theme.key);
+        return tv;
     }
 
     // ----------------------------------------------------------------- тема
@@ -539,7 +657,7 @@ public class SettingsActivity extends Activity {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
             return p.versionName + " (" + p.versionCode + ")";
         } catch (Exception e) {
-            return "1.0";
+            return "1.1";
         }
     }
 }

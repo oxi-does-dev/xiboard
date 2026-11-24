@@ -263,12 +263,14 @@ final class KeyboardView extends View {
         paint.setStyle(Paint.Style.FILL);
 
         float size = rowHeight * (emoji ? 0.44f
-                : label.length() == 1 ? 0.42f
-                : label.length() == 2 ? 0.30f : 0.235f);
-        size = Math.min(size, r.width() * 0.42f);
+                : label.length() == 1 ? 0.54f
+                : label.length() == 2 ? 0.38f : 0.28f);
+        float widthRatio = label.length() == 1 ? 0.72f
+                : label.length() == 2 ? 0.52f : 0.40f;
+        size = Math.min(size, r.width() * widthRatio);
         paint.setTextSize(size);
         float limit = r.width() - dp(8);
-        while (paint.measureText(label) > limit && size > dp(9)) {
+        while (paint.measureText(label) > limit && size > dp(10)) {
             size -= dp(0.5f);
             paint.setTextSize(size);
         }

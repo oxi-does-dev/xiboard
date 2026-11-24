@@ -54,8 +54,9 @@ public class KeyboardService extends InputMethodService
         super.onCreate();
         sp = Prefs.of(this);
         sp.registerOnSharedPreferenceChangeListener(this);
+        new LayoutStore(this).load();
         theme = Theme.of(Prefs.theme(this), Prefs.accent(this));
-        lang = Prefs.lang(this);
+        lang = Prefs.activeLang(this);
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
         audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         words = new Words(this);
@@ -106,7 +107,7 @@ public class KeyboardService extends InputMethodService
 
     private void applyConfig() {
         theme = Theme.of(Prefs.theme(this), Prefs.accent(this));
-        lang = Prefs.lang(this);
+        lang = normalizeLang(Prefs.lang(this));
         if (root != null) root.setBackgroundColor(theme.bg);
         if (strip != null) strip.setBackgroundColor(theme.strip);
         if (keyboard != null) {
@@ -131,7 +132,7 @@ public class KeyboardService extends InputMethodService
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        lang = Prefs.lang(this);
+        lang = normalizeLang(Prefs.lang(this));
         page = KeyboardLayout.PAGE_LETTERS;
         shiftLocked = false;
         shiftOnce = Prefs.b(this, Prefs.AUTOCAP, true) && atSentenceStart();
@@ -150,7 +151,23 @@ public class KeyboardService extends InputMethodService
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
-        if (Prefs.LANG.equals(key)) return; // язык переключает сама клавиатура
+        if (Prefs.LANG.equals(key) || Prefs.LANGS.equals(key)) {
+            main.post(new Runnable() {
+                @Override public void run() {
+                    if (root == null) return;
+                    new LayoutStore(KeyboardService.this).load();
+                    String wanted = normalizeLang(Prefs.lang(KeyboardService.this));
+                    if (wanted.equals(lang)) return;
+                    lang = wanted;
+                    page = KeyboardLayout.PAGE_LETTERS;
+                    shiftOnce = false;
+                    shiftLocked = false;
+                    applyConfig();
+                    updateSuggestions();
+                }
+            });
+            return;
+        }
         main.post(new Runnable() {
             @Override public void run() {
                 if (root == null) return;
@@ -158,6 +175,11 @@ public class KeyboardService extends InputMethodService
                 updateSuggestions();
             }
         });
+    }
+
+    private String normalizeLang(String id) {
+        java.util.List<String> enabled = Prefs.enabledLangs(this);
+        return id != null && enabled.contains(id) ? id : enabled.get(0);
     }
 
     @Override public void onDestroy() {
@@ -296,8 +318,14 @@ public class KeyboardService extends InputMethodService
 
     @Override public void onLang() {
         finishWord(false);
-        lang = "ru".equals(lang) ? "en" : "ru";
-        sp.edit().putString(Prefs.LANG, lang).apply();
+        java.util.List<String> enabled = Prefs.enabledLangs(this);
+        String next = lang;
+        if (enabled.size() > 1) {
+            int index = enabled.indexOf(lang);
+            next = enabled.get((index + 1) % enabled.size());
+        }
+        Prefs.setLang(this, next);
+        lang = next;
         page = KeyboardLayout.PAGE_LETTERS;
         shiftOnce = false;
         shiftLocked = false;
@@ -339,8 +367,10 @@ public class KeyboardService extends InputMethodService
         String word = WordUtil.wordBefore(before(60));
         if (word.isEmpty()) return;
 
+        boolean dict = KeyboardLayout.hasDictionary(lang);
         String norm = WordUtil.normalize(word);
-        if (correct && Prefs.b(this, Prefs.AUTOCORRECT, true) && words.isReady()) {
+        if (correct && dict && Prefs.b(this, Prefs.AUTOCORRECT, true)
+                && words.isReady()) {
             String fix = words.correct(norm);
             if (fix != null && !fix.equals(norm)) {
                 String cased = WordUtil.applyCase(word, fix);
@@ -351,17 +381,18 @@ public class KeyboardService extends InputMethodService
                     c.commitText(cased, 1);
                     c.endBatchEdit();
                 }
-                if (Prefs.b(this, Prefs.LEARN, true)) words.learn(cased);
+                if (dict && Prefs.b(this, Prefs.LEARN, true)) words.learn(cased);
                 return;
             }
         }
-        if (Prefs.b(this, Prefs.LEARN, true)) words.learn(word);
+        if (dict && Prefs.b(this, Prefs.LEARN, true)) words.learn(word);
     }
 
     private void updateSuggestions() {
         suggestions.clear();
         boolean enabled = Prefs.b(this, Prefs.SUGGESTIONS, true);
-        if (enabled && page == KeyboardLayout.PAGE_LETTERS && words.isReady()) {
+        if (enabled && page == KeyboardLayout.PAGE_LETTERS
+                && KeyboardLayout.hasDictionary(lang) && words.isReady()) {
             String typed = WordUtil.wordBefore(before(40));
             if (!typed.isEmpty()) {
                 int limit = Prefs.suggestionCount(this);
@@ -385,7 +416,7 @@ public class KeyboardService extends InputMethodService
         strip.removeAllViews();
 
         TextView langChip = new TextView(this);
-        langChip.setText("ru".equals(lang) ? "РУ" : "EN");
+        langChip.setText(KeyboardLayout.shortName(lang));
         langChip.setTextSize(12);
         langChip.setTextColor(theme.accent);
         langChip.setTypeface(Typeface.create(

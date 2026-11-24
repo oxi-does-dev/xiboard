@@ -93,7 +93,7 @@ final class KeyboardPreview extends View {
                 }
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(accent ? theme.onAccent : theme.text);
-                paint.setTextSize(Math.min(rowH * 0.42f, kw * 0.5f));
+                paint.setTextSize(Math.min(rowH * 0.54f, kw * 0.62f));
                 Paint.FontMetrics f = paint.getFontMetrics();
                 canvas.drawText(label, rect.centerX(),
                         rect.centerY() - (f.ascent + f.descent) / 2f, paint);
