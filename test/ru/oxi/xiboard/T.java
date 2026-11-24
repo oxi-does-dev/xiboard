@@ -1,0 +1,139 @@
+package ru.oxi.xiboard;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.*;
+
+
+public class T {
+    static int fails = 0;
+    static void ok(boolean c, String name) {
+        System.out.println((c ? "ok   " : "FAIL ") + name);
+        if (!c) fails++;
+    }
+    static List<KeyboardLayout.Key> flat(List<List<KeyboardLayout.Key>> rows) {
+        List<KeyboardLayout.Key> all = new ArrayList<>();
+        for (List<KeyboardLayout.Key> r : rows) all.addAll(r);
+        return all;
+    }
+    static boolean hasAction(List<List<KeyboardLayout.Key>> rows, int action) {
+        for (KeyboardLayout.Key k : flat(rows)) if (k.action == action) return true;
+        return false;
+    }
+    public static void main(String[] args) throws Exception {
+        // --- WordUtil
+        ok(WordUtil.wordBefore("привет, мир").equals("мир"), "wordBefore берёт последнее слово");
+        ok(WordUtil.wordBefore("дом ").isEmpty(), "после пробела слова нет");
+        ok(WordUtil.wordBefore("don't").equals("don't"), "апостроф внутри слова");
+        ok(WordUtil.normalize("Ёлка").equals("елка"), "ё нормализуется в е");
+        ok(WordUtil.applyCase("Прив", "привет").equals("Привет"), "Прив -> Привет");
+        ok(WordUtil.applyCase("ПРИВ", "привет").equals("ПРИВЕТ"), "капс сохраняется");
+        ok(WordUtil.applyCase("прив", "привет").equals("привет"), "строчные остаются");
+        ok(WordUtil.sentenceStart("Привет. "), "после точки — начало");
+        ok(WordUtil.sentenceStart(""), "пустое поле — начало");
+        ok(WordUtil.sentenceStart("Привет\n"), "после Enter — начало");
+        ok(!WordUtil.sentenceStart("Привет, "), "после запятой — не начало");
+        ok(!WordUtil.sentenceStart("дом"), "посреди слова — не начало");
+        ok(WordUtil.isWordChar('\'') && WordUtil.isWordChar('-'), "апостроф и дефис — часть слова");
+
+        // --- раскладки
+        List<List<KeyboardLayout.Key>> ru = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        ok(ru.size() == 4, "RU: 4 ряда без цифр");
+        ok(KeyboardLayout.lettersOf(ru).equals("йцукенгшщзхъфывапролджэячсмитьбю"),
+                "RU: все 32 буквы на месте");
+        ok(hasAction(ru, KeyboardLayout.A_SHIFT), "RU: есть shift");
+        ok(hasAction(ru, KeyboardLayout.A_BACKSPACE), "RU: есть backspace");
+        ok(hasAction(ru, KeyboardLayout.A_SPACE), "RU: есть пробел");
+        ok(hasAction(ru, KeyboardLayout.A_ENTER), "RU: есть Enter");
+        ok(hasAction(ru, KeyboardLayout.A_LANG), "RU: есть смена языка");
+
+        List<List<KeyboardLayout.Key>> ruCaps = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_LETTERS, true, false, "→");
+        boolean allCaps = true;
+        int capsLetters = 0;
+        for (KeyboardLayout.Key k : flat(ruCaps)) {
+            if (k.action != KeyboardLayout.A_CHAR || k.label.length() != 1) continue;
+            if (!Character.isLetter(k.label.charAt(0))) continue;
+            capsLetters++;
+            if (!Character.isUpperCase(k.label.charAt(0))) allCaps = false;
+        }
+        ok(allCaps && capsLetters == 32, "shift делает все 32 буквы заглавными");
+
+        List<List<KeyboardLayout.Key>> ruNum = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_LETTERS, false, true, "→");
+        ok(ruNum.size() == 5, "RU: строка цифр добавляет ряд");
+        StringBuilder digits = new StringBuilder();
+        for (KeyboardLayout.Key k : ruNum.get(0)) if (k.action == KeyboardLayout.A_CHAR) digits.append(k.label);
+        ok(digits.toString().equals("1234567890"), "цифры идут 1..0");
+
+        boolean yo = false;
+        for (KeyboardLayout.Key k : flat(ru)) {
+            if ("е".equals(k.label) && "ё".equals(k.longOutput)) yo = true;
+        }
+        ok(yo, "долгое нажатие на е даёт ё");
+
+        List<List<KeyboardLayout.Key>> en = KeyboardLayout.rows("en", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        ok(KeyboardLayout.lettersOf(en).length() == 26, "EN: 26 букв");
+
+        List<List<KeyboardLayout.Key>> sym = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_SYMBOLS, false, false, "→");
+        ok(sym.size() == 5, "символы: 5 рядов");
+        boolean ruble = false, emojiKey = false;
+        for (KeyboardLayout.Key k : flat(sym)) {
+            if ("₽".equals(k.label)) ruble = true;
+            if (k.action == KeyboardLayout.A_EMOJI) emojiKey = true;
+        }
+        ok(ruble, "есть рубль");
+        ok(emojiKey, "есть переход к эмодзи");
+
+        List<List<KeyboardLayout.Key>> em = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_EMOJI, false, false, "→");
+        int emojiCount = 0;
+        for (int i = 0; i < 4; i++) {
+            for (KeyboardLayout.Key k : em.get(i)) {
+                if (k.action == KeyboardLayout.A_CHAR && !k.label.isEmpty()) emojiCount++;
+            }
+        }
+        ok(em.size() == 5 && emojiCount == 32, "эмодзи: 32 штуки + управление");
+
+        // --- словарь
+        List<String> lines = new ArrayList<>();
+        lines.addAll(Files.readAllLines(Paths.get("assets/ru_words.txt"),
+                StandardCharsets.UTF_8));
+        lines.addAll(Files.readAllLines(Paths.get("assets/en_words.txt"),
+                StandardCharsets.UTF_8));
+        WordList wl = new WordList();
+        wl.load(lines);
+        ok(wl.size() == 40000, "словарь: 40 000 слов (" + wl.size() + ")");
+        ok(wl.isKnown("привет") && wl.isKnown("молоко") && wl.isKnown("hello"),
+                "частые слова на месте");
+        ok(!wl.isKnown("малоко"), "опечатки в словаре нет");
+
+        Map<String,Integer> none = new HashMap<>();
+        List<String> s1 = wl.suggest("прив", 3, none);
+        ok(!s1.isEmpty() && s1.get(0).equals("привет"), "подсказка прив -> привет");
+        ok(s1.size() <= 3, "подсказок не больше лимита");
+        for (String w : s1) ok(w.startsWith("прив"), "подсказка начинается с префикса: " + w);
+
+        Map<String,Integer> user = new HashMap<>();
+        user.put("приветик", 3);
+        List<String> s2 = wl.suggest("прив", 3, user);
+        ok(s2.get(0).equals("приветик"), "своё слово выше встроенного");
+
+        Map<String,Integer> one = new HashMap<>();
+        one.put("приветик", 1);
+        List<String> s3 = wl.suggest("прив", 3, one);
+        ok(!s3.contains("приветик"), "слово с одним использованием не подсказывается");
+
+        ok("молоко".equals(wl.correct("малоко", none)), "автозамена: малоко -> молоко");
+        ok("привет".equals(wl.correct("превет", none)), "автозамена: превет -> привет");
+        ok("hello".equals(wl.correct("helo", none)), "автозамена: helo -> hello");
+        ok("receive".equals(wl.correct("recieve", none)), "автозамена: recieve -> receive");
+        ok(wl.correct("привет", none) == null, "правильное слово не трогаем");
+        ok(wl.correct("телефон", none) == null, "частое слово не трогаем");
+        ok(wl.correct("аааа", none) == null, "мусор не исправляем");
+
+        String fix = wl.correct("малоко", none);
+        ok(fix != null && fix.charAt(0) == 'м', "автозамена не меняет первую букву");
+
+        System.out.println(fails == 0 ? "все проверки прошли" : "ПРОВАЛОВ: " + fails);
+        if (fails != 0) System.exit(1);
+    }
+}

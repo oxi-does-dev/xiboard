@@ -1,0 +1,105 @@
+package ru.oxi.xiboard;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.view.View;
+
+/** Макет клавиатуры в настройках. */
+final class KeyboardPreview extends View {
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+    private final Typeface serif;
+    private Theme theme;
+
+    KeyboardPreview(Context context) {
+        super(context);
+        serif = context.getResources().getFont(R.font.serif_regular);
+        paint.setTypeface(serif);
+        paint.setTextAlign(Paint.Align.CENTER);
+        setLayerType(LAYER_TYPE_SOFTWARE, null);
+    }
+
+    void setTheme(Theme theme) {
+        this.theme = theme;
+        invalidate();
+    }
+
+    private float dp(float v) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                getResources().getDisplayMetrics());
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        if (theme == null) return;
+        float w = getWidth();
+        float h = getHeight();
+        float radius = dp(14);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(theme.bg);
+        rect.set(0, 0, w, h);
+        canvas.drawRoundRect(rect, radius, radius, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(1));
+        paint.setColor(theme.border);
+        canvas.drawRoundRect(rect, radius, radius, paint);
+
+        float pad = dp(7);
+        float stripH = dp(26);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(theme.strip);
+        rect.set(pad, pad, w - pad, pad + stripH);
+        canvas.drawRoundRect(rect, dp(7), dp(7), paint);
+
+        paint.setColor(theme.muted);
+        paint.setTextSize(dp(11));
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        float base = pad + stripH / 2f - (fm.ascent + fm.descent) / 2f;
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText("привет", pad + dp(8), base, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setColor(theme.accent);
+        canvas.drawText("правда", w * 0.52f, base, paint);
+
+        float top = pad + stripH + dp(7);
+        float rowH = (h - top - pad - dp(8)) / 3f;
+        String[][] rows = {
+                {"й", "ц", "у", "к", "е", "н", "г", "ш"},
+                {"ф", "ы", "в", "а", "п", "р", "о", "л"},
+                {"↑", "я", "ч", "с", "м", "и", "→"}
+        };
+        for (int r = 0; r < rows.length; r++) {
+            int n = rows[r].length;
+            float gap = dp(4);
+            float kw = (w - 2 * pad - (n - 1) * gap) / n;
+            float x = pad;
+            for (int i = 0; i < n; i++) {
+                String label = rows[r][i];
+                boolean accent = "→".equals(label) || "↑".equals(label);
+                rect.set(x, top, x + kw, top + rowH - dp(2));
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(accent ? theme.accent : theme.key);
+                canvas.drawRoundRect(rect, dp(6), dp(6), paint);
+                if (!accent) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(0.8f));
+                    paint.setColor(theme.border);
+                    canvas.drawRoundRect(rect, dp(6), dp(6), paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(accent ? theme.onAccent : theme.text);
+                paint.setTextSize(Math.min(rowH * 0.42f, kw * 0.5f));
+                Paint.FontMetrics f = paint.getFontMetrics();
+                canvas.drawText(label, rect.centerX(),
+                        rect.centerY() - (f.ascent + f.descent) / 2f, paint);
+                x += kw + gap;
+            }
+            top += rowH;
+        }
+    }
+}
