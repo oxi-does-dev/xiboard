@@ -533,38 +533,45 @@ final class KeyboardLayout {
 
     private static List<List<Key>> symbols(String enterLabel) {
         List<List<Key>> rows = new ArrayList<>();
-        rows.add(digits(false));
 
-        // Частые знаки — сразу, редкие — долгим нажатием.
+        // Раскладка символов HeliBoard: цифры, затем два ряда знаков.
+        // Верхний ряд символов HeliBoard уходит в долгие нажатия цифр.
+        rows.add(symbolDigits());
         rows.add(symRow(
-                new String[]{".", ",", "?", "!", "'", "\"", ":", ";", "(", ")"},
-                new String[]{"\u2026", "\u00B7", "\u00BF", "\u00A1", "\u2019",
-                        "\u00AB", "\u00BB", "\u2014", "\u2013", "]"}));
-
-        // Математика, деньги и путь.
+                new String[]{"@", "#", "\u20BD", "_", "&", "-", "+",
+                        "(", ")", "/"},
+                new String[]{"\u00A9", "\u2116", "\u20AC", "%",
+                        "\u00A7", "\u2014", "\u00B1", "\u00AB",
+                        "\u00BB", "\u00F7"}));
         rows.add(symRow(
-                new String[]{"+", "-", "/", "=", "%", "\u20AC", "$",
-                        "\u20BD", "\u2116", "\u00D7"},
-                new String[]{"\u00B1", "\u2013", "\u00F7", "\u2248",
-                        "\u2030", "\u00A3", "\u00A2", "\u00A5",
-                        "\u00A7", "\u00B7"}));
-
-        // Скобки и служебные знаки.
-        rows.add(symRow(
-                new String[]{"@", "#", "&", "*", "[", "]", "{", "}", "_", "|"},
-                new String[]{"\u00A9", "\u00AE", "\u2122", "\u2020", "<",
-                        ">", "\u3008", "\u3009", "~", "\\"}));
+                new String[]{"*", "\"", "'", ":", ";", "!", "?"},
+                new String[]{"\u00D7", "\u201C", "\u2019", "\u2026",
+                        "\u00B7", "\u00A1", "\u00BF"}));
 
         List<Key> controls = new ArrayList<>();
         controls.add(new Key(A_ABC, "\u0410\u0411\u0412", "", 1.2f, null, null, ICON_NONE));
-        controls.add(new Key(A_EMOJI, "", "", 1.1f, null, null, ICON_EMOJI));
+        controls.add(ch(",", 1f));
         controls.add(new Key(A_SPACE, "\u043F\u0440\u043E\u0431\u0435\u043B", " ", 3.2f,
                 null, null, ICON_NONE));
+        controls.add(ch(".", 1f));
+        controls.add(new Key(A_EMOJI, "", "", 1.1f, null, null, ICON_EMOJI));
         controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.3f, null, null, ICON_NONE));
         controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
                 1.3f, null, null, ICON_NONE));
         rows.add(controls);
         return rows;
+    }
+
+    /** Цифры с верхним рядом символов HeliBoard в долгом нажатии. */
+    private static List<Key> symbolDigits() {
+        String[] alt = {"%", "\\", "|", "=", "[", "]", "<", ">",
+                "{", "}"};
+        List<Key> row = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            String d = String.valueOf((i + 1) % 10);
+            row.add(new Key(A_CHAR, d, d, 1f, alt[i], alt[i], ICON_NONE));
+        }
+        return row;
     }
 
     private static List<Key> symRow(String[] labels, String[] alt) {

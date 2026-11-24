@@ -279,8 +279,9 @@ public class KeyboardService extends InputMethodService
             c.commitText(" ", 1);
         }
 
+        // Решение о заглавной — по тексту ДО пробела, см. WordUtil.
         boolean once = Prefs.b(this, Prefs.AUTOCAP, true)
-                && (doubled || atSentenceStart());
+                && WordUtil.capAfterSpace(b, doubled, shiftOnce);
         if (shiftOnce != once) {
             shiftOnce = once;
             rebuildRows();

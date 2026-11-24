@@ -134,6 +134,19 @@ final class WordUtil {
         return word;
     }
 
+    /**
+     * Заглавная после пробела. Решение принимается по тексту ДО пробела:
+     * в полях, где getTextBeforeCursor возвращает пустоту, иначе заглавная
+     * включалась бы после каждого пробела.
+     */
+    static boolean capAfterSpace(String before, boolean doubled,
+                                 boolean shiftWasOn) {
+        String b = before == null ? "" : before;
+        boolean noText = b.trim().isEmpty();
+        return doubled || (!noText && sentenceStart(b))
+                || (noText && shiftWasOn);
+    }
+
     /** Курсор стоит в начале предложения — пора включить заглавную. */
     static boolean sentenceStart(CharSequence before) {
         if (before == null) return true;

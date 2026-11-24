@@ -30,6 +30,16 @@ public class T {
         ok(WordUtil.fold("είναι").equals("ειναι"), "греческие ударения снимаются");
         ok(WordUtil.fold("ς").equals("σ"), "конечная сигма сворачивается в σ");
         ok(WordUtil.finalSigma("λογοσ").equals("λογος"), "конец слова получает ς");
+        ok(!WordUtil.capAfterSpace("привет", false, false),
+                "после слова заглавная не включается");
+        ok(WordUtil.capAfterSpace("привет.", false, false),
+                "после точки заглавная включается");
+        ok(!WordUtil.capAfterSpace("", false, false),
+                "пустое поле не даёт заглавную после пробела");
+        ok(WordUtil.capAfterSpace("", false, true),
+                "заглавная в начале поля сохраняется");
+        ok(WordUtil.capAfterSpace("", true, false),
+                "двойной пробел включает заглавную");
         ok(WordUtil.applyCase("Прив", "привет").equals("Привет"), "Прив -> Привет");
         ok(WordUtil.applyCase("ПРИВ", "привет").equals("ПРИВЕТ"), "капс сохраняется");
         ok(WordUtil.applyCase("прив", "привет").equals("привет"), "строчные остаются");
@@ -153,13 +163,22 @@ public class T {
         KeyboardLayout.removeCustom("test");
 
         List<List<KeyboardLayout.Key>> sym = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_SYMBOLS, false, false, "→");
-        ok(sym.size() == 5, "символы: 5 рядов");
-        boolean ruble = false, emojiKey = false;
-        for (KeyboardLayout.Key k : flat(sym)) {
-            if ("₽".equals(k.label)) ruble = true;
-            if (k.action == KeyboardLayout.A_EMOJI) emojiKey = true;
+        ok(sym.size() == 4, "символы: 4 ряда, как в HeliBoard");
+        boolean ruble = false, emojiKey = false, at = false, slash = false;
+        boolean digitPercent = false;
+        for (int r = 0; r < sym.size(); r++) {
+            for (KeyboardLayout.Key k : sym.get(r)) {
+                if ("₽".equals(k.label)) ruble = true;
+                if ("@".equals(k.label)) at = true;
+                if ("/".equals(k.label)) slash = true;
+                if (k.action == KeyboardLayout.A_EMOJI) emojiKey = true;
+                if (r == 0 && "1".equals(k.label) && "%".equals(k.longOutput)) {
+                    digitPercent = true;
+                }
+            }
         }
-        ok(ruble, "есть рубль");
+        ok(ruble && at && slash, "символы HeliBoard: рубль, @ и /");
+        ok(digitPercent, "символы HeliBoard: % на долгом нажатии 1");
         ok(emojiKey, "есть переход к эмодзи");
 
         List<List<KeyboardLayout.Key>> em = KeyboardLayout.rows("ru", KeyboardLayout.PAGE_EMOJI, false, false, "→");

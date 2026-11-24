@@ -698,7 +698,7 @@ public class SettingsActivity extends Activity {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
             return p.versionName + " (" + p.versionCode + ")";
         } catch (Exception e) {
-            return "1.2";
+            return "1.3";
         }
     }
 }
