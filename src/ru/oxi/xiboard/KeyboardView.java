@@ -186,14 +186,26 @@ final class KeyboardView extends View {
         RectF[][] out = new RectF[n][];
         for (int r = 0; r < n; r++) {
             List<KeyboardLayout.Key> row = rows.get(r);
-            float total = 0;
-            for (KeyboardLayout.Key k : row) total += k.weight;
-            if (total <= 0) total = 1;
+            float flexTotal = 0;
+            float fixedTotal = 0;
+            for (KeyboardLayout.Key k : row) {
+                if (k.fixed > 0) fixedTotal += dp(k.fixed);
+                else flexTotal += k.weight;
+            }
+            if (flexTotal <= 0) flexTotal = 1;
             float available = w - 2 * padX - Math.max(0, row.size() - 1) * gapX;
+            // Клавиши с фиксированной шириной (backspace, Enter, shift)
+            // занимают одно и то же место на всех страницах.
+            float fixed = Math.min(fixedTotal, available);
+            float fixedScale = fixedTotal > 0 ? fixed / fixedTotal : 0;
+            float scale = Math.max(0, available - fixed) / flexTotal;
             float left = padX;
             out[r] = new RectF[row.size()];
             for (int i = 0; i < row.size(); i++) {
-                float kw = available * row.get(i).weight / total;
+                KeyboardLayout.Key key = row.get(i);
+                float kw = key.fixed > 0
+                        ? dp(key.fixed) * fixedScale
+                        : key.weight * scale;
                 out[r][i] = new RectF(left, top, left + kw, top + rowHeight);
                 left += kw + gapX;
             }

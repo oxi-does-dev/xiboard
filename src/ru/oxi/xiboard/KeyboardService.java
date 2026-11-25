@@ -32,7 +32,8 @@ import java.util.concurrent.RejectedExecutionException;
 /** InputMethodService: ввод, подсказки, автозамена, личный словарь. */
 public class KeyboardService extends InputMethodService
         implements KeyboardView.Host,
-        SharedPreferences.OnSharedPreferenceChangeListener {
+        SharedPreferences.OnSharedPreferenceChangeListener,
+        VoiceBus.Listener {
 
     private SharedPreferences sp;
     private Words words;
@@ -51,6 +52,7 @@ public class KeyboardService extends InputMethodService
     private String enterLabel = "\u2192";
     private final List<String> suggestions = new ArrayList<>();
     private String stripKey;
+    private String pendingVoice;
     private volatile int suggestGen;
     private final ExecutorService suggestPool = Executors.newSingleThreadExecutor();
 
@@ -60,6 +62,7 @@ public class KeyboardService extends InputMethodService
         super.onCreate();
         sp = Prefs.of(this);
         sp.registerOnSharedPreferenceChangeListener(this);
+        VoiceBus.setListener(this);
         new LayoutStore(this).load();
         theme = Theme.of(Prefs.theme(this), Prefs.accent(this));
         lang = Prefs.activeLang(this);
@@ -151,6 +154,15 @@ public class KeyboardService extends InputMethodService
         words.reloadUser();
         applyConfig();
         updateSuggestions();
+        if (pendingVoice != null) {
+            final String text = pendingVoice;
+            pendingVoice = null;
+            main.post(new Runnable() {
+                @Override public void run() {
+                    insertVoice(text);
+                }
+            });
+        }
     }
 
     @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd,
@@ -195,6 +207,7 @@ public class KeyboardService extends InputMethodService
 
     @Override public void onDestroy() {
         if (sp != null) sp.unregisterOnSharedPreferenceChangeListener(this);
+        VoiceBus.clearListener(this);
         suggestGen++;
         suggestPool.shutdownNow();
         main.removeCallbacksAndMessages(null);
@@ -533,6 +546,16 @@ public class KeyboardService extends InputMethodService
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
 
+        GlyphView mic = new GlyphView(this);
+        mic.setKind(GlyphView.MIC);
+        mic.setColor(theme.muted);
+        mic.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startVoice();
+            }
+        });
+        strip.addView(mic, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
         GlyphView gear = new GlyphView(this);
         gear.setColor(theme.muted);
         gear.setOnClickListener(new View.OnClickListener() {
@@ -555,6 +578,60 @@ public class KeyboardService extends InputMethodService
         words.learn(out);
         shiftOnce = false;
         shiftLocked = false;
+        rebuildRows();
+        updateSuggestions();
+    }
+
+    private void startVoice() {
+        Intent i = new Intent(this, VoiceActivity.class);
+        i.putExtra(VoiceActivity.EXTRA_LANG, KeyboardLayout.locale(lang));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Ui.toast(this, "распознавание речи недоступно");
+        }
+    }
+
+    @Override public void onVoiceText(String text) {
+        final String value = text == null ? "" : text.trim();
+        if (value.isEmpty()) return;
+        main.post(new Runnable() {
+            @Override public void run() {
+                insertVoice(value);
+            }
+        });
+    }
+
+    /** Вставляет распознанный текст как готовую фразу, с пробелами по краям. */
+    private void insertVoice(String text) {
+        String value = text == null ? "" : text.trim();
+        if (value.isEmpty()) return;
+        InputConnection c = ic();
+        if (c == null) {
+            pendingVoice = value;
+            return;
+        }
+        finishWord(true);
+        finishSigma();
+
+        boolean space = false;
+        CharSequence prev = c.getTextBeforeCursor(1, 0);
+        if (prev != null && prev.length() == 1) {
+            space = !Character.isWhitespace(prev.charAt(0));
+        }
+        c.beginBatchEdit();
+        if (space) c.commitText(" ", 1);
+        c.commitText(value, 1);
+        if (!Character.isWhitespace(value.charAt(value.length() - 1))) {
+            c.commitText(" ", 1);
+        }
+        c.endBatchEdit();
+
+        shiftLocked = false;
+        shiftOnce = Prefs.b(this, Prefs.AUTOCAP, true) && atSentenceStart();
         rebuildRows();
         updateSuggestions();
     }

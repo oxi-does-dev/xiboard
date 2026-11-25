@@ -87,6 +87,96 @@ public class T {
         List<List<KeyboardLayout.Key>> en = KeyboardLayout.rows("en", KeyboardLayout.PAGE_LETTERS, false, false, "→");
         ok(KeyboardLayout.lettersOf(en).length() == 26, "EN: 26 букв");
 
+        List<List<KeyboardLayout.Key>> student = KeyboardLayout.rows(
+                "ru_student", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        ok(KeyboardLayout.lettersOf(student).equals(
+                "яшертыуиопэасдфгчйклжщзхцвбнмью"),
+                "студенческая: 31 буква в порядке HeliBoard");
+        ok(KeyboardLayout.hasDictionary("ru_student"),
+                "студенческая: русский словарь");
+        boolean studentYo = false, studentHard = false;
+        for (KeyboardLayout.Key k : flat(student)) {
+            if ("е".equals(k.label) && "ё".equals(k.longOutput)) studentYo = true;
+            if ("ь".equals(k.label) && "ъ".equals(k.longOutput)) studentHard = true;
+        }
+        ok(studentYo && studentHard, "студенческая: ё и ъ на долгом нажатии");
+
+        List<List<KeyboardLayout.Key>> yc = KeyboardLayout.rows(
+                "en_ycuken", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        ok(KeyboardLayout.lettersOf(yc).length() == 26,
+                "YCUKEN: 26 букв");
+        int ycLast = 0;
+        for (KeyboardLayout.Key k : yc.get(2)) {
+            if (k.action == KeyboardLayout.A_CHAR) ycLast++;
+        }
+        ok(yc.get(0).size() == 12 && yc.get(1).size() == 11
+                && ycLast == 10,
+                "YCUKEN: ряды 12 / 11 / 10, как у ЙЦУКЕН");
+
+        // Нижний ряд одинаков на всех страницах, backspace и Enter закреплены.
+        int[] pages = {KeyboardLayout.PAGE_LETTERS, KeyboardLayout.PAGE_SYMBOLS,
+                KeyboardLayout.PAGE_EMOJI};
+        String bottomSignature = null;
+        boolean fixedActions = true;
+        boolean controlsOnBottom = true;
+        for (int page : pages) {
+            List<List<KeyboardLayout.Key>> pageRows = KeyboardLayout.rows(
+                    "ru", page, false, false, "→");
+            List<KeyboardLayout.Key> bottom = pageRows.get(pageRows.size() - 1);
+            StringBuilder sig = new StringBuilder();
+            boolean hasBackspace = false, hasEnter = false;
+            for (KeyboardLayout.Key k : bottom) {
+                // Геометрия: вес и фиксированная ширина. Действие клавиши
+                // может отличаться (эмодзи/123), но место остаётся тем же.
+                sig.append(k.weight).append(':').append(k.fixed).append('|');
+                if (k.action == KeyboardLayout.A_BACKSPACE) {
+                    hasBackspace = true;
+                    if (k.fixed != 48f) fixedActions = false;
+                }
+                if (k.action == KeyboardLayout.A_ENTER) {
+                    hasEnter = true;
+                    if (k.fixed != 48f) fixedActions = false;
+                }
+            }
+            if (!hasBackspace || !hasEnter) controlsOnBottom = false;
+            if (bottomSignature == null) bottomSignature = sig.toString();
+            else if (!bottomSignature.equals(sig.toString())) {
+                controlsOnBottom = false;
+            }
+        }
+        ok(fixedActions, "backspace и Enter: фиксированная ширина 48 dp");
+        ok(controlsOnBottom,
+                "backspace и Enter в нижнем ряду на всех страницах");
+
+        // Язык распознавания речи следует текущей раскладке.
+        ok("ru_RU".equals(KeyboardLayout.locale("ru"))
+                && "ru_RU".equals(KeyboardLayout.locale("ru_student")),
+                "голос: русские раскладки -> ru_RU");
+        ok("en_US".equals(KeyboardLayout.locale("en"))
+                && "en_US".equals(KeyboardLayout.locale("en_ycuken")),
+                "голос: английские раскладки -> en_US");
+        ok("el_GR".equals(KeyboardLayout.locale("el")),
+                "голос: греческая раскладка -> el_GR");
+
+        // VoiceBus доставляет текст и хранит его, если IME ещё не подключён.
+        final String[] spoken = new String[1];
+        VoiceBus.Listener voice = new VoiceBus.Listener() {
+            @Override public void onVoiceText(String text) {
+                spoken[0] = text;
+            }
+        };
+        VoiceBus.setListener(voice);
+        VoiceBus.deliver("привет");
+        ok("привет".equals(spoken[0]), "голос: текст доставлен в IME");
+        VoiceBus.clearListener(voice);
+        VoiceBus.deliver("пока");
+        ok(!"пока".equals(spoken[0]),
+                "голос: без слушателя текст не теряется сразу");
+        VoiceBus.setListener(voice);
+        ok("пока".equals(spoken[0]),
+                "голос: отложенный текст доставлен после подключения");
+        VoiceBus.clearListener(voice);
+
         List<String> ids = KeyboardLayout.letterIds();
         ok(ids.size() >= 40, "раскладок в каталоге: " + ids.size());
         int broken = 0;

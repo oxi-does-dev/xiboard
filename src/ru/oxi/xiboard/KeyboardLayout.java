@@ -37,9 +37,17 @@ final class KeyboardLayout {
         final String longLabel;
         final String longOutput;
         final int icon;
+        /** Ширина в dp для клавиш, которые не должны меняться между страницами. */
+        final float fixed;
 
         Key(int action, String label, String output,
             float weight, String longLabel, String longOutput, int icon) {
+            this(action, label, output, weight, longLabel, longOutput, icon, 0f);
+        }
+
+        Key(int action, String label, String output,
+            float weight, String longLabel, String longOutput, int icon,
+            float fixedDp) {
             this.action = action;
             this.label = label == null ? "" : label;
             this.output = output == null ? "" : output;
@@ -47,6 +55,7 @@ final class KeyboardLayout {
             this.longLabel = longLabel;
             this.longOutput = longOutput;
             this.icon = icon;
+            this.fixed = Math.max(0f, fixedDp);
         }
     }
 
@@ -108,8 +117,20 @@ final class KeyboardLayout {
                 new String[]{"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"},
                 lp("е", "ё")));
 
+        // Раскладка из HeliBoard: русская студенческая (31 буква, без ё и ъ).
+        add(new Lang("ru_student", "Русский (Студенческая)", "ru_RU", "РУС",
+                true, true,
+                new String[]{"яшертыуиопэ", "асдфгчйклжщ", "зхцвбнмью"},
+                lp("е", "ё", "ь", "ъ")));
+
         add(new Lang("en", "English", "en_US", "EN", true, true,
                 new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"},
+                lp()));
+
+        // Английский вариант с геометрией ЙЦУКЕН: 12 / 11 / 10 клавиш.
+        add(new Lang("en_ycuken", "English (YCUKEN layout)", "en_US", "YC",
+                true, true,
+                new String[]{"qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"},
                 lp()));
 
         add(new Lang("uk", "Українська", "uk_UA", "УК", true, false,
@@ -376,6 +397,12 @@ final class KeyboardLayout {
         return l != null && l.dictionary;
     }
 
+    /** Локаль для распознавания речи: ru_RU, en_US, el_GR и т. п. */
+    static String locale(String id) {
+        Lang l = LANGS.get(id);
+        return l == null ? Locale.getDefault().toString() : l.locale;
+    }
+
     static void putCustom(Custom custom) {
         if (custom != null && custom.id != null) CUSTOMS.put(custom.id, custom);
     }
@@ -400,8 +427,8 @@ final class KeyboardLayout {
 
     static List<List<Key>> rows(String lang, int page, boolean shift,
                                 boolean numberRow, String enterLabel) {
-        if (page == PAGE_SYMBOLS) return symbols(enterLabel);
-        if (page == PAGE_EMOJI) return emoji(enterLabel);
+        if (page == PAGE_SYMBOLS) return symbols(shortName(lang), enterLabel);
+        if (page == PAGE_EMOJI) return emoji(shortName(lang), enterLabel);
 
         Custom custom = custom(lang);
         if (custom != null) return customRows(custom, shift, numberRow, enterLabel);
@@ -420,16 +447,14 @@ final class KeyboardLayout {
             boolean last = r == lang.rows.length - 1;
             List<Key> row = new ArrayList<>();
             if (last && lang.shift) {
-                row.add(new Key(A_SHIFT, "\u2191", "", 1.4f, null, null, ICON_NONE));
+                row.add(new Key(A_SHIFT, "\u2191", "", 1.4f, null, null,
+                        ICON_NONE, 48f));
             }
             row.addAll(letterRow(lang, lang.rows[r], shift));
-            if (last) {
-                row.add(new Key(A_BACKSPACE, "\u2190", "", 1.4f, null, null, ICON_NONE));
-            }
             rows.add(row);
         }
 
-        rows.add(controls(lang, enterLabel));
+        rows.add(bottomRow(PAGE_LETTERS, lang.shortName, enterLabel));
         return rows;
     }
 
@@ -451,16 +476,35 @@ final class KeyboardLayout {
         return row;
     }
 
-    private static List<Key> controls(Lang lang, String enterLabel) {
-        List<Key> controls = new ArrayList<>();
-        controls.add(new Key(A_SYMBOLS, "123", "", 1.2f, null, null, ICON_NONE));
-        controls.add(new Key(A_LANG, lang.shortName, "", 1.2f, null, null, ICON_NONE));
-        controls.add(ch(",", 1f));
-        controls.add(new Key(A_SPACE, "пробел", " ", 4.2f, null, null, ICON_NONE));
-        controls.add(ch(".", 1f));
-        controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
-                1.5f, null, null, ICON_NONE));
-        return controls;
+    /**
+     * Нижний ряд одинаков на всех страницах. Клавиши управления получают
+     * фиксированную ширину, поэтому backspace и Enter не переезжают при
+     * переключении букв, символов и эмодзи.
+     */
+    private static List<Key> bottomRow(int page, String langShort,
+                                       String enterLabel) {
+        List<Key> row = new ArrayList<>();
+        if (page == PAGE_LETTERS) {
+            row.add(new Key(A_SYMBOLS, "123", "", 1.0f, null, null, ICON_NONE));
+        } else {
+            row.add(new Key(A_ABC, "\u0410\u0411\u0412", "", 1.0f,
+                    null, null, ICON_NONE));
+        }
+        row.add(new Key(A_LANG, langShort, "", 1.0f, null, null, ICON_NONE));
+        row.add(ch(",", 0.8f));
+        row.add(new Key(A_SPACE, "\u043F\u0440\u043E\u0431\u0435\u043B", " ",
+                4.0f, null, null, ICON_NONE));
+        row.add(ch(".", 0.8f));
+        if (page == PAGE_EMOJI) {
+            row.add(new Key(A_SYMBOLS, "123", "", 0.9f, null, null, ICON_NONE));
+        } else {
+            row.add(new Key(A_EMOJI, "", "", 0.9f, null, null, ICON_EMOJI));
+        }
+        row.add(new Key(A_BACKSPACE, "\u2190", "", 1.0f, null, null,
+                ICON_NONE, 48f));
+        row.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
+                1.0f, null, null, ICON_NONE, 48f));
+        return row;
     }
 
     private static List<List<Key>> customRows(Custom custom, boolean shift,
@@ -485,7 +529,8 @@ final class KeyboardLayout {
         }
         if (custom.shift && !shiftKey && !rows.isEmpty()) {
             rows.get(rows.size() - 1).add(0,
-                    new Key(A_SHIFT, "\u2191", "", 1.4f, null, null, ICON_NONE));
+                    new Key(A_SHIFT, "\u2191", "", 1.4f, null, null,
+                            ICON_NONE, 48f));
         }
         if (!space || !enter || !backspace) {
             List<Key> controls = new ArrayList<>();
@@ -497,12 +542,12 @@ final class KeyboardLayout {
                         null, null, ICON_NONE));
             }
             if (!backspace) {
-                controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.4f,
-                        null, null, ICON_NONE));
+                controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.0f,
+                        null, null, ICON_NONE, 48f));
             }
             if (!enter) {
                 controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
-                        1.5f, null, null, ICON_NONE));
+                        1.0f, null, null, ICON_NONE, 48f));
             }
             rows.add(controls);
         }
@@ -518,7 +563,7 @@ final class KeyboardLayout {
         String longOutput = key.longOutput == null
                 ? null : key.longOutput.toUpperCase(Locale.ROOT);
         return new Key(key.action, label, output, key.weight,
-                longLabel, longOutput, key.icon);
+                longLabel, longOutput, key.icon, key.fixed);
     }
 
     private static List<Key> digits(boolean shift) {
@@ -531,7 +576,7 @@ final class KeyboardLayout {
         return row;
     }
 
-    private static List<List<Key>> symbols(String enterLabel) {
+    private static List<List<Key>> symbols(String langShort, String enterLabel) {
         List<List<Key>> rows = new ArrayList<>();
 
         // Раскладка символов HeliBoard: цифры, затем два ряда знаков.
@@ -548,17 +593,7 @@ final class KeyboardLayout {
                 new String[]{"\u00D7", "\u201C", "\u2019", "\u2026",
                         "\u00B7", "\u00A1", "\u00BF"}));
 
-        List<Key> controls = new ArrayList<>();
-        controls.add(new Key(A_ABC, "\u0410\u0411\u0412", "", 1.2f, null, null, ICON_NONE));
-        controls.add(ch(",", 1f));
-        controls.add(new Key(A_SPACE, "\u043F\u0440\u043E\u0431\u0435\u043B", " ", 3.2f,
-                null, null, ICON_NONE));
-        controls.add(ch(".", 1f));
-        controls.add(new Key(A_EMOJI, "", "", 1.1f, null, null, ICON_EMOJI));
-        controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.3f, null, null, ICON_NONE));
-        controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
-                1.3f, null, null, ICON_NONE));
-        rows.add(controls);
+        rows.add(bottomRow(PAGE_SYMBOLS, langShort, enterLabel));
         return rows;
     }
 
@@ -583,7 +618,7 @@ final class KeyboardLayout {
         return row;
     }
 
-    private static List<List<Key>> emoji(String enterLabel) {
+    private static List<List<Key>> emoji(String langShort, String enterLabel) {
         List<List<Key>> rows = new ArrayList<>();
         for (int r = 0; r < 4; r++) {
             List<Key> row = new ArrayList<>();
@@ -594,13 +629,7 @@ final class KeyboardLayout {
             rows.add(row);
         }
 
-        List<Key> controls = new ArrayList<>();
-        controls.add(new Key(A_ABC, "АБВ", "", 1.4f, null, null, ICON_NONE));
-        controls.add(new Key(A_SPACE, "пробел", " ", 4.5f, null, null, ICON_NONE));
-        controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.4f, null, null, ICON_NONE));
-        controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
-                1.4f, null, null, ICON_NONE));
-        rows.add(controls);
+        rows.add(bottomRow(PAGE_EMOJI, langShort, enterLabel));
         return rows;
     }
 
