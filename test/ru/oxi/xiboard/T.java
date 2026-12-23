@@ -1114,6 +1114,141 @@ public class T {
             ok(false, "следующее слово: " + e);
         }
 
+        // --- расширенные варианты букв
+        List<List<KeyboardLayout.Key>> ruRows = KeyboardLayout.rows(
+                "ru", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        KeyboardLayout.Key ruE = key(ruRows, "е");
+        KeyboardLayout.Key ruI = key(ruRows, "и");
+        KeyboardLayout.Key ruSoft = key(ruRows, "ь");
+        ok(ruE != null && contains(ruE.alts, "ё") && contains(ruE.alts, "ѐ")
+                        && "ё".equals(ruE.longOutput),
+                "RU: у «е» варианты ё и ѐ");
+        ok(ruI != null && contains(ruI.alts, "й"),
+                "RU: у «и» есть похожая й");
+        ok(ruSoft != null && contains(ruSoft.alts, "ъ"),
+                "RU: у «ь» есть ъ");
+        List<List<KeyboardLayout.Key>> ruCapRows = KeyboardLayout.rows(
+                "ru", KeyboardLayout.PAGE_LETTERS, true, false, "→");
+        KeyboardLayout.Key ruCapE = key(ruCapRows, "Е");
+        ok(ruCapE != null && contains(ruCapE.alts, "Ё")
+                        && contains(ruCapE.alts, "ѐ".toUpperCase(Locale.ROOT)),
+                "RU: заглавные варианты тоже есть");
+
+        List<List<KeyboardLayout.Key>> enRows = KeyboardLayout.rows(
+                "en", KeyboardLayout.PAGE_LETTERS, false, false, "→");
+        KeyboardLayout.Key enA = key(enRows, "a");
+        KeyboardLayout.Key enE = key(enRows, "e");
+        KeyboardLayout.Key enN = key(enRows, "n");
+        ok(enA != null && enA.alts.length >= 8
+                        && contains(enA.alts, "á") && contains(enA.alts, "ä")
+                        && contains(enA.alts, "ą"),
+                "EN: у «a» богатый набор диакритики");
+        ok(enE != null && contains(enE.alts, "é") && contains(enE.alts, "ë")
+                        && contains(enE.alts, "ě"),
+                "EN: у «e» есть é, ë и ě");
+        ok(enN != null && contains(enN.alts, "ñ"),
+                "EN: у «n» есть ñ");
+        List<List<KeyboardLayout.Key>> enCapRows = KeyboardLayout.rows(
+                "en", KeyboardLayout.PAGE_LETTERS, true, false, "→");
+        KeyboardLayout.Key enCapA = key(enCapRows, "A");
+        ok(enCapA != null && contains(enCapA.alts, "Á")
+                        && contains(enCapA.alts, "Ä"),
+                "EN: заглавные диакритики в верхнем регистре");
+
+        KeyboardLayout.Key deA = key(KeyboardLayout.rows(
+                "de", KeyboardLayout.PAGE_LETTERS, false, false, "→"), "a");
+        ok(deA != null && deA.alts.length >= 2 && "ä".equals(deA.alts[0])
+                        && contains(deA.alts, "á"),
+                "DE: свой ä первым, затем общие варианты");
+        KeyboardLayout.Key frE = key(KeyboardLayout.rows(
+                "fr", KeyboardLayout.PAGE_LETTERS, false, false, "→"), "e");
+        ok(frE != null && "é".equals(frE.alts[0]) && contains(frE.alts, "è"),
+                "FR: свой é первым, затем остальные");
+        KeyboardLayout.Key elI = key(KeyboardLayout.rows(
+                "el", KeyboardLayout.PAGE_LETTERS, false, false, "→"), "ι");
+        ok(elI != null && contains(elI.alts, "ί")
+                        && contains(elI.alts, "ϊ"),
+                "EL: у ι есть ударение и диерезис");
+
+        boolean variantsClean = true;
+        for (String id : KeyboardLayout.letterIds()) {
+            if (id.startsWith("custom:")) continue;
+            for (KeyboardLayout.Key k : flat(KeyboardLayout.rows(
+                    id, KeyboardLayout.PAGE_LETTERS, false, false, "→"))) {
+                if (k.action != KeyboardLayout.A_CHAR || k.alts == null) continue;
+                if (k.alts.length != k.altLabels.length) variantsClean = false;
+                Set<String> seenAlt = new HashSet<>();
+                for (int i = 0; i < k.alts.length; i++) {
+                    String alt = k.alts[i];
+                    if (alt == null || alt.isEmpty()) variantsClean = false;
+                    else if (!seenAlt.add(alt) || alt.equals(k.output)) {
+                        variantsClean = false;
+                    }
+                }
+            }
+        }
+        ok(variantsClean,
+                "варианты всех раскладок: без пустых, повторов и самой буквы");
+
+        // --- умный автокапс
+        ok(WordUtil.sentenceStart("Привет!» "), "после закрывающей кавычки — начало");
+        ok(WordUtil.sentenceStart("Он сказал: «Да.» "),
+                "после точки внутри кавычек — начало");
+        ok(!WordUtil.sentenceStart("«Привет» "),
+                "закрывающая кавычка без знака — не начало");
+        ok(!WordUtil.sentenceStart("(привет) "),
+                "закрывающая скобка без знака — не начало");
+        ok(WordUtil.sentenceStart("Привет.  \t"),
+                "пробелы и табуляция после точки — начало");
+        ok(!WordUtil.sentenceStart("3.14 "),
+                "дробное число не считается концом предложения");
+
+        // --- умное переключение раскладок
+        ok("привет".equals(LayoutSwitch.translate("ghbdtn", "en", "ru")),
+                "EN→RU: ghbdtn -> привет");
+        ok("hello".equals(LayoutSwitch.translate("руддщ", "ru", "en")),
+                "RU→EN: руддщ -> hello");
+        ok("Привет".equals(LayoutSwitch.translate("Ghbdtn", "en", "ru")),
+                "EN→RU: регистр сохраняется");
+        ok("привет".equals(LayoutSwitch.translate(
+                        "ghbdtn", "en_ycuken", "ru")),
+                "EN (12/11/10)→RU: ghbdtn -> привет");
+        ok(LayoutSwitch.translate("ghbdtn", "de", "ru") == null,
+                "неподдерживаемая раскладка не переключается");
+        final Set<String> dict = new HashSet<>(Arrays.asList(
+                "привет", "hello", "мир", "test"));
+        LayoutSwitch.Known known = new LayoutSwitch.Known() {
+            @Override public boolean known(String text) {
+                return dict.contains(WordUtil.normalize(text));
+            }
+        };
+        LayoutSwitch.Result fixEn = LayoutSwitch.fix("ghbdtn", "en",
+                Arrays.asList("ru", "en"), known);
+        ok(fixEn != null && "ru".equals(fixEn.lang)
+                        && "привет".equals(fixEn.text),
+                "умная раскладка: ghbdtn исправляется на привет и RU");
+        LayoutSwitch.Result fixRu = LayoutSwitch.fix("руддщ", "ru",
+                Arrays.asList("ru", "en"), known);
+        ok(fixRu != null && "en".equals(fixRu.lang)
+                        && "hello".equals(fixRu.text),
+                "умная раскладка: руддщ исправляется на hello и EN");
+        LayoutSwitch.Result fixCap = LayoutSwitch.fix("Ghbdtn", "en",
+                Arrays.asList("ru", "en"), known);
+        ok(fixCap != null && "Привет".equals(fixCap.text),
+                "умная раскладка: заглавная сохраняется");
+        ok(LayoutSwitch.fix("привет", "ru",
+                Arrays.asList("ru", "en"), known) == null,
+                "умная раскладка: известное слово не трогается");
+        ok(LayoutSwitch.fix("ghbdtn", "en",
+                Arrays.asList("en"), known) == null,
+                "умная раскладка: выключенный язык не выбирается");
+        ok(LayoutSwitch.fix("gh", "en",
+                Arrays.asList("ru", "en"), known) == null,
+                "умная раскладка: короткие слова не трогаются");
+        ok(LayoutSwitch.fix("ghbdtn", "de",
+                Arrays.asList("ru", "de"), known) == null,
+                "умная раскладка: без физической схемы не гадаем");
+
         System.out.println(fails == 0 ? "все проверки прошли" : "ПРОВАЛОВ: " + fails);
         if (fails != 0) System.exit(1);
     }

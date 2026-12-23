@@ -151,11 +151,30 @@ final class WordUtil {
     static boolean sentenceStart(CharSequence before) {
         if (before == null) return true;
         int i = before.length() - 1;
-        while (i >= 0 && before.charAt(i) == ' ') i--;
+        // Пробелы и табуляция перед курсором не меняют контекст.
+        while (i >= 0) {
+            char c = before.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\u00A0') break;
+            i--;
+        }
+        // Закрывающая кавычка или скобка после знака: «Привет!» → начало.
+        while (i >= 0 && isClosing(before.charAt(i))) {
+            i--;
+            while (i >= 0) {
+                char c = before.charAt(i);
+                if (c != ' ' && c != '\t' && c != '\u00A0') break;
+                i--;
+            }
+        }
         if (i < 0) return true;
         char c = before.charAt(i);
-        return c == '\n' || c == '.' || c == '!' || c == '?'
-                || c == '\u2026' || c == ':' || c == ';';
+        return c == '\n' || c == '\r' || c == '.' || c == '!'
+                || c == '?' || c == '\u2026' || c == ':' || c == ';';
+    }
+
+    private static boolean isClosing(char c) {
+        return c == '"' || c == '\'' || c == '\u2019' || c == '\u201D'
+                || c == '\u00BB' || c == ')' || c == ']' || c == '}';
     }
 
     static boolean endsSentence(String s) {

@@ -204,13 +204,14 @@ final class KeyboardLayout {
     static {
         add(new Lang("ru", "Русский", "ru_RU", "РУ", true, true,
                 new String[]{"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"},
-                lp("е", "ё")));
+                lp("е", "ё ѐ", "и", "й", "ь", "ъ", "г", "ґ",
+                        "у", "ў", "о", "ө", "к", "қ", "н", "ң", "х", "һ")));
 
         // Раскладка из HeliBoard: русская студенческая (31 буква, без ё и ъ).
         add(new Lang("ru_student", "Русский (студенческая)", "ru_RU", "РУС",
                 true, true,
                 new String[]{"яшертыуиопэ", "асдфгчйклжщ", "зхцвбнмью"},
-                lp("е", "ё", "ь", "ъ")));
+                lp("е", "ё ѐ", "ь", "ъ", "и", "й", "г", "ґ")));
 
         add(new Lang("en", "English", "en_US", "EN", true, true,
                 new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"},
@@ -224,11 +225,11 @@ final class KeyboardLayout {
 
         add(new Lang("uk", "Українська", "uk_UA", "УК", true, false,
                 new String[]{"йцукенгшщзхї", "фівапролджє", "ячсмитьбюґ"},
-                lp("г", "ґ", "е", "є", "и", "і")));
+                lp("г", "ґ", "е", "ё", "и", "і")));
 
         add(new Lang("be", "Беларуская", "be_BY", "БЕ", true, false,
                 new String[]{"йцукенгшўзх", "фывапролджэ", "ячсмітьбю"},
-                lp("е", "ё")));
+                lp("е", "ё", "г", "ґ", "и", "й", "ь", "ъ")));
 
         add(new Lang("kk", "Қазақша", "kk_KZ", "ҚЗ", true, false,
                 new String[]{"йцукенгшщзхъ", "фывапролджэ", "ячсмитьбю",
@@ -245,8 +246,8 @@ final class KeyboardLayout {
 
         add(new Lang("el", "Ελληνικά", "el_GR", "ΕΛ", true, true,
                 new String[]{"ερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμς"},
-                lp("σ", "ς", "α", "ά", "ε", "έ", "η", "ή", "ι", "ί",
-                        "ο", "ό", "υ", "ύ", "ω", "ώ")));
+                lp("σ", "ς", "α", "ά", "ε", "έ", "η", "ή",
+                        "ι", "ί ϊ", "ο", "ό", "υ", "ύ ϋ", "ω", "ώ")));
 
         add(new Lang("de", "Deutsch", "de_DE", "DE", true, false,
                 new String[]{"qwertzuiopü", "asdfghjklöä", "yxcvbnmß"},
@@ -448,6 +449,63 @@ final class KeyboardLayout {
         LANGS.put(lang.id, lang);
     }
 
+    /**
+     * Общие варианты для латинских букв: диакритика и похожие символы.
+     * Свои варианты языка (например, ä/ö/ü в немецком) идут первыми,
+     * затем добавляются общие без повторов.
+     */
+    private static final Map<Character, String> LATIN_VARIANTS =
+            new LinkedHashMap<>();
+
+    static {
+        String[][] rows = {
+                {"a", "á à â ä ã å ā ă ą"},
+                {"b", "ḃ"},
+                {"c", "ç ć ĉ ċ č"},
+                {"d", "ď đ"},
+                {"e", "é è ê ë ē ĕ ė ę ě"},
+                {"f", "ḟ"},
+                {"g", "ĝ ğ ģ"},
+                {"h", "ĥ ħ"},
+                {"i", "í ì î ï ī ĭ į ǐ"},
+                {"j", "ĵ"},
+                {"k", "ķ"},
+                {"l", "ĺ ļ ľ ł"},
+                {"m", "ṁ"},
+                {"n", "ñ ń ņ ň"},
+                {"o", "ó ò ô ö õ ø ō ŏ ő"},
+                {"p", "ṗ"},
+                {"r", "ŕ ř"},
+                {"s", "ś ŝ š ş"},
+                {"t", "ť ţ ŧ"},
+                {"u", "ú ù û ü ū ŭ ů ű ų"},
+                {"v", "ṽ"},
+                {"w", "ŵ ẅ"},
+                {"x", "ẋ"},
+                {"y", "ý ÿ ŷ"},
+                {"z", "ź ż ž"}
+        };
+        for (String[] row : rows) {
+            LATIN_VARIANTS.put(row[0].charAt(0), row[1]);
+        }
+    }
+
+    /** Все варианты долгого нажатия для буквы: свои, затем общие латинские. */
+    static String[] variants(Lang lang, char c) {
+        List<String> out = new ArrayList<>();
+        addVariants(out, c, lang == null ? null : lang.longPress.get(c));
+        if (c >= 'a' && c <= 'z') addVariants(out, c, LATIN_VARIANTS.get(c));
+        return out.toArray(new String[0]);
+    }
+
+    private static void addVariants(List<String> out, char base, String raw) {
+        if (raw == null || raw.isEmpty()) return;
+        for (String part : raw.trim().split("\\s+")) {
+            if (part.isEmpty() || part.equals(String.valueOf(base))) continue;
+            if (!out.contains(part)) out.add(part);
+        }
+    }
+
     private static Map<Character, String> lp(String... pairs) {
         Map<Character, String> map = new LinkedHashMap<>();
         for (int i = 0; i + 1 < pairs.length; i += 2) {
@@ -643,15 +701,31 @@ final class KeyboardLayout {
         for (int i = 0; i < letters.length(); i++) {
             char c = letters.charAt(i);
             String label = String.valueOf(shift ? Character.toUpperCase(c) : c);
+            String[] variants = variants(lang, c);
             String longLabel = null;
             String longOutput = null;
-            String extra = lang.longPress.get(c);
-            if (extra != null) {
-                longLabel = shift ? extra.toUpperCase(Locale.ROOT) : extra;
-                longOutput = longLabel;
+            String[] altLabels = new String[0];
+            String[] altOutputs = new String[0];
+            if (variants.length > 0) {
+                List<String> labels = new ArrayList<>(variants.length);
+                List<String> outputs = new ArrayList<>(variants.length);
+                for (String variant : variants) {
+                    String value = shift
+                            ? variant.toUpperCase(Locale.ROOT) : variant;
+                    if (value.isEmpty() || value.equals(label)) continue;
+                    labels.add(value);
+                    outputs.add(value);
+                }
+                altLabels = labels.toArray(new String[0]);
+                altOutputs = outputs.toArray(new String[0]);
+                if (altLabels.length > 0) {
+                    longLabel = altLabels[0];
+                    longOutput = altOutputs[0];
+                }
             }
             row.add(new Key(A_CHAR, label, label, 1f,
-                    longLabel, longOutput, ICON_NONE));
+                    longLabel, longOutput, ICON_NONE, 0f, 0, 0, 0,
+                    altLabels, altOutputs));
         }
         return row;
     }

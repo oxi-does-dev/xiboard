@@ -113,6 +113,9 @@ public class KeyboardService extends InputMethodService
     private boolean shiftAuto;
     private boolean shiftLocked;
     private boolean privateField;
+    private boolean autoCapField = true;
+    /** Поле отдаёт текст до курсора: только тогда верим пересчёту автокапса. */
+    private boolean contextReliable;
     private boolean multiLineField;
     private String enterLabel = "\u2192";
     private final List<String> suggestions = new ArrayList<>();
@@ -1501,6 +1504,8 @@ public class KeyboardService extends InputMethodService
         lang = normalizeLang(Prefs.lang(this));
         page = KeyboardLayout.PAGE_LETTERS;
         privateField = isPrivateField(info);
+        autoCapField = allowsAutoCap(info);
+        contextReliable = before(1).length() == 1;
         multiLineField = info != null
                 && (info.inputType & EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         shiftLocked = false;
@@ -1535,11 +1540,15 @@ public class KeyboardService extends InputMethodService
                                            int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd,
                 candidatesStart, candidatesEnd);
-        if (root != null && newSelStart != oldSelStart) updateSuggestions();
+        if (root != null && newSelStart != oldSelStart) {
+            refreshAutoShift();
+            updateSuggestions();
+        }
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
         privateField = false;
+        autoCapField = true;
         clearCountryTail();
         hideAltRow();
         hideClipPanel();
@@ -1564,6 +1573,30 @@ public class KeyboardService extends InputMethodService
             return variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD;
         }
         return false;
+    }
+
+    /** Поля, где заглавная в начале строки только мешает: почта, ссылки, числа. */
+    private static boolean allowsAutoCap(EditorInfo info) {
+        if (info == null) return true;
+        int cls = info.inputType & EditorInfo.TYPE_MASK_CLASS;
+        if (cls == EditorInfo.TYPE_CLASS_NUMBER
+                || cls == EditorInfo.TYPE_CLASS_PHONE
+                || cls == EditorInfo.TYPE_CLASS_DATETIME) {
+            return false;
+        }
+        if (cls == EditorInfo.TYPE_CLASS_TEXT) {
+            int variation = info.inputType & EditorInfo.TYPE_MASK_VARIATION;
+            if (variation == EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || variation == EditorInfo.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                    || variation == EditorInfo.TYPE_TEXT_VARIATION_URI
+                    || variation == EditorInfo.TYPE_TEXT_VARIATION_FILTER) {
+                return false;
+            }
+            if ((info.inputType & EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
@@ -1635,7 +1668,21 @@ public class KeyboardService extends InputMethodService
     }
 
     private boolean atSentenceStart() {
-        return WordUtil.sentenceStart(before(4));
+        return autoCapField && WordUtil.sentenceStart(before(16));
+    }
+
+    /**
+     * Умный автокапс: после удаления текста, возврата курсора или отмены
+     * заглавная снова включается там, где снова начало предложения.
+     * Ручной Shift и Caps Lock не трогаем.
+     */
+    private void refreshAutoShift() {
+        if (privateField || shiftLocked || shiftOnce) return;
+        if (!contextReliable) return;
+        boolean auto = Prefs.b(this, Prefs.AUTOCAP, true) && atSentenceStart();
+        if (shiftAuto == auto) return;
+        shiftAuto = auto;
+        if (page == KeyboardLayout.PAGE_LETTERS) rebuildRows();
     }
 
     @Override public void onText(String text) {
@@ -1684,6 +1731,10 @@ public class KeyboardService extends InputMethodService
         }
 
         c.commitText(text, 1);
+        CharSequence justTyped = c.getTextBeforeCursor(text.length(), 0);
+        contextReliable = justTyped != null
+                && justTyped.length() == text.length()
+                && text.contentEquals(justTyped);
         if (wordChar) {
             fixOld = null;
             fixNew = null;
@@ -1761,7 +1812,7 @@ public class KeyboardService extends InputMethodService
         finishWord(true);
         learnNextWord();
         finishSigma();
-        String b = before(4);
+        String b = before(16);
         boolean doubled = Prefs.b(this, Prefs.DOUBLE_SPACE, true)
                 && b.endsWith(" ") && b.length() >= 2
                 && !b.endsWith("  ")
@@ -1843,6 +1894,7 @@ public class KeyboardService extends InputMethodService
         } else {
             c.deleteSurroundingText(1, 0);
         }
+        refreshAutoShift();
         refreshStrip();
         updateSuggestions();
     }
@@ -1969,6 +2021,39 @@ public class KeyboardService extends InputMethodService
             clearCountryTail();
         }
 
+        // Умная раскладка: слово вроде «ghbdtn» или «руддщ» переводим по
+        // тем же клавишам в другую включённую раскладку и переключаемся.
+        if (correct && Prefs.b(this, Prefs.SMART_LANG, true)
+                && words.isReady()) {
+            LayoutSwitch.Result fixed = LayoutSwitch.fix(word, lang,
+                    Prefs.enabledLangs(this), new LayoutSwitch.Known() {
+                        @Override public boolean known(String text) {
+                            return words.known(text);
+                        }
+                    });
+            if (fixed != null) {
+                InputConnection c = ic();
+                if (c != null) {
+                    String cased = WordUtil.applyCase(word, fixed.text);
+                    c.beginBatchEdit();
+                    c.deleteSurroundingText(word.length(), 0);
+                    c.commitText(cased, 1);
+                    c.endBatchEdit();
+                    fixOld = word;
+                    fixNew = cased;
+                    lang = fixed.lang;
+                    Prefs.setLang(this, lang);
+                    page = KeyboardLayout.PAGE_LETTERS;
+                    shiftOnce = false;
+                    shiftAuto = Prefs.b(this, Prefs.AUTOCAP, true)
+                            && atSentenceStart();
+                    if (Prefs.b(this, Prefs.LEARN, true)) words.learn(cased);
+                    rebuildRowsNow();
+                    return;
+                }
+            }
+        }
+
         boolean dict = KeyboardLayout.hasDictionary(lang);
         String dictLang = KeyboardLayout.dictionaryLang(lang);
         String norm = WordUtil.normalize(word);
@@ -2092,6 +2177,7 @@ public class KeyboardService extends InputMethodService
         c.deleteSurroundingText(length, 0);
         c.commitText(old, 1);
         c.endBatchEdit();
+        refreshAutoShift();
         refreshStrip();
         updateSuggestions();
     }

@@ -1491,6 +1491,9 @@ public class SettingsActivity extends Activity {
         card.addView(toggle("Заглавные автоматически",
                 "после точки, в начале поля и после Enter",
                 Prefs.AUTOCAP, true));
+        card.addView(toggle("Умная раскладка",
+                "если слово набрано не в той раскладке — исправить и переключить",
+                Prefs.SMART_LANG, true));
         card.addView(toggle("Точка двойным пробелом", "два пробела → «. »",
                 Prefs.DOUBLE_SPACE, true));
         card.addView(toggle("Свайп по пробелу", "двигать курсор влево-вправо",

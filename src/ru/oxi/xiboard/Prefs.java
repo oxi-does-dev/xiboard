@@ -25,6 +25,7 @@ final class Prefs {
     static final String SUGGESTION_COUNT = "suggestion_count";
     static final String AUTOCORRECT = "autocorrect";
     static final String AUTOCAP = "autocap";
+    static final String SMART_LANG = "smart_lang";
     static final String DOUBLE_SPACE = "double_space";
     static final String SWIPE_SPACE = "swipe_space";
     static final String LEARN = "learn";
