@@ -7,6 +7,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -47,6 +48,22 @@ final class Ui {
         tv.setTypeface(bold ? semibold(c) : regular(c));
         tv.setIncludeFontPadding(false);
         return tv;
+    }
+
+    /** Векторная иконка слева от текста вместо эмодзи. */
+    static void iconLeft(Context c, TextView tv, int res, int color,
+                         float sizeDp, float gapDp) {
+        try {
+            Drawable d = c.getDrawable(res);
+            if (d == null) return;
+            d = d.mutate();
+            d.setTint(color);
+            int px = dp(c, sizeDp);
+            d.setBounds(0, 0, px, px);
+            tv.setCompoundDrawablesRelative(d, null, null, null);
+            tv.setCompoundDrawablePadding(dp(c, gapDp));
+        } catch (Throwable ignored) {
+        }
     }
 
     static GradientDrawable rounded(Context c, int fill, int stroke,

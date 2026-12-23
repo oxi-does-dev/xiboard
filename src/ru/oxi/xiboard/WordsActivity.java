@@ -47,7 +47,7 @@ public class WordsActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        theme = Theme.of(Prefs.theme(this), Prefs.accent(this));
+        theme = Prefs.uiTheme(this);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

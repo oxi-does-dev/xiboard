@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import android.view.View;
 
@@ -14,6 +15,8 @@ final class KeyboardPreview extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Typeface serif;
+    private Drawable shiftIcon;
+    private Drawable enterIcon;
     private Theme theme;
 
     KeyboardPreview(Context context) {
@@ -102,10 +105,33 @@ final class KeyboardPreview extends View {
                 paint.setColor(accent
                         ? (theme.outlineAccent ? theme.accent : theme.onAccent)
                         : theme.text);
-                paint.setTextSize(Math.min(rowH * 0.58f, kw * 0.72f));
-                Paint.FontMetrics f = paint.getFontMetrics();
-                canvas.drawText(label, rect.centerX(),
-                        rect.centerY() - (f.ascent + f.descent) / 2f, paint);
+                int iconRes = "↑".equals(label) ? R.drawable.ic_shift
+                        : "→".equals(label) ? R.drawable.ic_enter : 0;
+                if (iconRes != 0) {
+                    Drawable d = iconRes == R.drawable.ic_shift
+                            ? shiftIcon : enterIcon;
+                    if (d == null) {
+                        d = getContext().getDrawable(iconRes);
+                        if (d != null) d = d.mutate();
+                        if (iconRes == R.drawable.ic_shift) shiftIcon = d;
+                        else enterIcon = d;
+                    }
+                    if (d != null) {
+                        float s = Math.min(rect.height(), rect.width()) * 0.5f;
+                        int px = Math.max(1, Math.round(s));
+                        int iconLeft = Math.round(rect.centerX() - px / 2f);
+                        int iconTop = Math.round(rect.centerY() - px / 2f);
+                        d.setTint(paint.getColor());
+                        d.setBounds(iconLeft, iconTop,
+                                iconLeft + px, iconTop + px);
+                        d.draw(canvas);
+                    }
+                } else {
+                    paint.setTextSize(Math.min(rowH * 0.58f, kw * 0.72f));
+                    Paint.FontMetrics f = paint.getFontMetrics();
+                    canvas.drawText(label, rect.centerX(),
+                            rect.centerY() - (f.ascent + f.descent) / 2f, paint);
+                }
                 x += kw + gap;
             }
             top += rowH;

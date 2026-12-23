@@ -79,6 +79,20 @@ final class WordStore {
         if (map.remove(w) != null) save(c, map);
     }
 
+    /** Заменить личный словарь (импорт настроек). */
+    static synchronized void replaceAll(Context c, Map<String, Integer> words) {
+        Map<String, Integer> map = new LinkedHashMap<>();
+        if (words != null) {
+            for (Map.Entry<String, Integer> e : words.entrySet()) {
+                String w = clean(e.getKey());
+                if (w == null) continue;
+                int n = e.getValue() == null ? 0 : e.getValue();
+                if (n > 0) map.put(w, n);
+            }
+        }
+        save(c, map);
+    }
+
     static synchronized void clear(Context c) {
         sp(c).edit().remove(WORDS).apply();
     }

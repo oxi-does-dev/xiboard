@@ -8,8 +8,10 @@ PLATFORM="$HOME/android-sdk/platforms/android-34/android.jar"
 D8JAR="$HOME/android-sdk/tools/r8-9.5.32.jar"
 KS="$PWD/.keys/xiboard.jks"
 KSP="$PWD/.keys/password.txt"
+VOSK_JAR="$PWD/libs/vosk/classes.jar"
+JNA_JAR="$PWD/libs/jna/classes.jar"
 
-for f in "$PLATFORM" "$D8JAR" "$KS" "$KSP"; do
+for f in "$PLATFORM" "$D8JAR" "$KS" "$KSP" "$VOSK_JAR" "$JNA_JAR"; do
   [ -e "$f" ] || { echo "нет $f" >&2; exit 1; }
 done
 
@@ -34,7 +36,7 @@ aapt2 link \
 echo "== javac"
 find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 if ! javac --release 11 -encoding UTF-8 \
-        -classpath "$PLATFORM" \
+        -classpath "$PLATFORM:$VOSK_JAR:$JNA_JAR" \
         -d "$OUT/classes" \
         @"$OUT/sources.txt" > "$OUT/javac.log" 2>&1; then
   grep -v "^Note:" "$OUT/javac.log" >&2 || cat "$OUT/javac.log" >&2
@@ -45,12 +47,21 @@ grep -v "^Note:" "$OUT/javac.log" || true
 
 echo "== d8"
 find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
+printf '%s\n' "$VOSK_JAR" "$JNA_JAR" >> "$OUT/classes.txt"
 java -cp "$D8JAR" com.android.tools.r8.D8 --release --min-api 26 \
     --lib "$PLATFORM" --output "$OUT/dex" @"$OUT/classes.txt"
 
+echo "== native libs (Vosk + JNA)"
+mkdir -p "$OUT/native/lib/arm64-v8a"
+cp "$PWD/libs/vosk/jni/arm64-v8a/libvosk.so" "$OUT/native/lib/arm64-v8a/"
+cp "$PWD/libs/jna/jni/arm64-v8a/libjnidispatch.so" "$OUT/native/lib/arm64-v8a/"
+(cd "$OUT/native" && zip -q -9 "$OUT/unsigned.apk" \
+    lib/arm64-v8a/libvosk.so lib/arm64-v8a/libjnidispatch.so)
+
 echo "== package dex"
-python3 tools/recompress.py "$OUT/unsigned.apk" "$OUT/withdex.apk" \
-    "$OUT/dex/classes.dex"
+DEXES=()
+while IFS= read -r dex; do DEXES+=("$dex"); done < <(find "$OUT/dex" -name '*.dex' | sort)
+python3 tools/recompress.py "$OUT/unsigned.apk" "$OUT/withdex.apk" "${DEXES[@]}"
 
 echo "== zipalign"
 zipalign -f -p 4 "$OUT/withdex.apk" "$OUT/aligned.apk"

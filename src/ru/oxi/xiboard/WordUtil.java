@@ -163,4 +163,24 @@ final class WordUtil {
         char c = s.charAt(s.length() - 1);
         return c == '.' || c == '!' || c == '?' || c == '\u2026';
     }
+
+    /**
+     * Не трогаем автозаменой имена, аббревиатуры и слова с заглавной
+     * не в начале предложения: «Максим», «ПРИВЕТ», «iPhone».
+     * В начале предложения заглавная — обычное дело, такое слово
+     * исправлять можно.
+     */
+    static boolean keepAsTyped(String word, boolean sentenceStart) {
+        if (word == null || word.isEmpty()) return false;
+        boolean upper = false;
+        boolean lower = false;
+        for (int i = 0; i < word.length(); i++) {
+            char c = word.charAt(i);
+            if (Character.isUpperCase(c)) upper = true;
+            else if (Character.isLowerCase(c)) lower = true;
+        }
+        if (!upper) return false;
+        if (!lower) return true;
+        return !sentenceStart;
+    }
 }

@@ -7,12 +7,13 @@ import android.graphics.RectF;
 import android.util.TypedValue;
 import android.view.View;
 
-/** Иконки в полосе подсказок: шестерёнка, микрофон, буфер обмена. */
+/** Иконки в полосе подсказок: шестерёнка, микрофон, буфер обмена, эмодзи. */
 final class GlyphView extends View {
 
     static final int GEAR = 0;
     static final int MIC = 1;
     static final int CLIPBOARD = 2;
+    static final int EMOJI = 3;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int color = 0xFFFFFFFF;
@@ -52,6 +53,8 @@ final class GlyphView extends View {
             drawMic(canvas, cx, cy, r);
         } else if (kind == CLIPBOARD) {
             drawClipboard(canvas, cx, cy, r);
+        } else if (kind == EMOJI) {
+            drawEmoji(canvas, cx, cy, r);
         } else {
             drawGear(canvas, cx, cy, r);
         }
@@ -103,5 +106,20 @@ final class GlyphView extends View {
                 cx + r * 0.34f, cy + r * 0.30f, paint);
         canvas.drawLine(cx - r * 0.34f, cy + r * 0.72f,
                 cx + r * 0.12f, cy + r * 0.72f, paint);
+    }
+
+    private void drawEmoji(Canvas canvas, float cx, float cy, float r) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(dp(1.4f), r * 0.18f));
+        canvas.drawCircle(cx, cy, r, paint);
+        paint.setStyle(Paint.Style.FILL);
+        float eye = Math.max(dp(1.2f), r * 0.13f);
+        canvas.drawCircle(cx - r * 0.36f, cy - r * 0.22f, eye, paint);
+        canvas.drawCircle(cx + r * 0.36f, cy - r * 0.22f, eye, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(dp(1.3f), r * 0.16f));
+        RectF mouth = new RectF(cx - r * 0.48f, cy - r * 0.04f,
+                cx + r * 0.48f, cy + r * 0.58f);
+        canvas.drawArc(mouth, 15, 150, false, paint);
     }
 }

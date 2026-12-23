@@ -55,10 +55,14 @@ final class LayoutStore {
         String id = cleanId(source.id);
         if (id.isEmpty()) id = "custom_" + System.currentTimeMillis();
         KeyboardLayout.Custom out = new KeyboardLayout.Custom(
-                id, cleanName(source.name), source.shift, source.rows);
+                id, cleanName(source.name), source.shift, source.rows,
+                source.pages, source.autoFill, source.dict);
         try {
             write(new File(dir(), id + ".json"), toJson(out).toString(2));
             KeyboardLayout.putCustom(out);
+            Prefs.of(ctx).edit()
+                    .putLong(Prefs.LAYOUTS_REV, System.currentTimeMillis())
+                    .apply();
             return out;
         } catch (Exception e) {
             return null;
@@ -71,6 +75,9 @@ final class LayoutStore {
         File f = new File(dir(), raw + ".json");
         if (f.exists()) f.delete();
         KeyboardLayout.removeCustom(raw);
+        Prefs.of(ctx).edit()
+                .putLong(Prefs.LAYOUTS_REV, System.currentTimeMillis())
+                .apply();
     }
 
     String export(KeyboardLayout.Custom c) {
@@ -100,8 +107,24 @@ final class LayoutStore {
         o.put("id", c.id);
         o.put("name", c.name);
         o.put("shift", c.shift);
-        JSONArray rows = new JSONArray();
-        for (List<KeyboardLayout.Key> row : c.rows) {
+        o.put("fill", c.autoFill);
+        if (c.dict != null) o.put("dict", c.dict);
+        o.put("rows", rowsToJson(c.rows));
+        if (!c.pages.isEmpty()) {
+            JSONObject pages = new JSONObject();
+            for (java.util.Map.Entry<Integer, List<List<KeyboardLayout.Key>>> e
+                    : c.pages.entrySet()) {
+                pages.put(String.valueOf(e.getKey()), rowsToJson(e.getValue()));
+            }
+            o.put("pages", pages);
+        }
+        return o;
+    }
+
+    private JSONArray rowsToJson(List<List<KeyboardLayout.Key>> rows)
+            throws Exception {
+        JSONArray out = new JSONArray();
+        for (List<KeyboardLayout.Key> row : rows) {
             JSONArray keys = new JSONArray();
             for (KeyboardLayout.Key k : row) {
                 JSONObject key = new JSONObject();
@@ -111,13 +134,27 @@ final class LayoutStore {
                 key.put("w", k.weight);
                 if (k.longLabel != null) key.put("ll", k.longLabel);
                 if (k.longOutput != null) key.put("lo", k.longOutput);
+                if (k.alts != null && k.alts.length > 0) {
+                    JSONArray labels = new JSONArray();
+                    JSONArray outputs = new JSONArray();
+                    for (int i = 0; i < k.alts.length; i++) {
+                        labels.put(k.altLabels != null && i < k.altLabels.length
+                                && k.altLabels[i] != null ? k.altLabels[i] : "");
+                        outputs.put(k.alts[i] == null ? "" : k.alts[i]);
+                    }
+                    key.put("al", labels);
+                    key.put("ao", outputs);
+                }
                 if (k.icon != KeyboardLayout.ICON_NONE) key.put("i", k.icon);
+                if (k.fixed > 0) key.put("f", k.fixed);
+                if (k.fillColor != 0) key.put("fc", k.fillColor);
+                if (k.textColor != 0) key.put("tc", k.textColor);
+                if (k.textSize != 0) key.put("ts", k.textSize);
                 keys.put(key);
             }
-            rows.put(keys);
+            out.put(keys);
         }
-        o.put("rows", rows);
-        return o;
+        return out;
     }
 
     private KeyboardLayout.Custom parse(JSONObject o) {
@@ -125,9 +162,37 @@ final class LayoutStore {
         if (id.isEmpty()) return null;
         String name = cleanName(o.optString("name", "Раскладка"));
         boolean shift = o.optBoolean("shift", true);
+        boolean autoFill = o.optBoolean("fill", true);
         JSONArray rows = o.optJSONArray("rows");
         if (rows == null || rows.length() == 0) return null;
 
+        List<List<KeyboardLayout.Key>> out = parseRows(rows);
+        if (out.isEmpty()) return null;
+
+        java.util.Map<Integer, List<List<KeyboardLayout.Key>>> pages =
+                new java.util.LinkedHashMap<>();
+        JSONObject pageObj = o.optJSONObject("pages");
+        if (pageObj != null) {
+            java.util.Iterator<String> keys = pageObj.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                int page;
+                try {
+                    page = Integer.parseInt(key);
+                } catch (Exception e) {
+                    continue;
+                }
+                if (page == KeyboardLayout.PAGE_LETTERS) continue;
+                JSONArray pageRows = pageObj.optJSONArray(key);
+                if (pageRows == null) continue;
+                List<List<KeyboardLayout.Key>> parsed = parseRows(pageRows);
+                if (!parsed.isEmpty()) pages.put(page, parsed);
+            }
+        }
+        return new KeyboardLayout.Custom(id, name, shift, out, pages, autoFill);
+    }
+
+    private List<List<KeyboardLayout.Key>> parseRows(JSONArray rows) {
         List<List<KeyboardLayout.Key>> out = new ArrayList<>();
         for (int r = 0; r < rows.length(); r++) {
             JSONArray keys = rows.optJSONArray(r);
@@ -140,13 +205,12 @@ final class LayoutStore {
             }
             if (!row.isEmpty()) out.add(row);
         }
-        if (out.isEmpty()) return null;
-        return new KeyboardLayout.Custom(id, name, shift, out);
+        return out;
     }
 
     private KeyboardLayout.Key parseKey(JSONObject o) {
         int action = o.optInt("a", KeyboardLayout.A_CHAR);
-        if (action < KeyboardLayout.A_CHAR || action > KeyboardLayout.A_EMOJI) {
+        if (action < KeyboardLayout.A_CHAR || action > KeyboardLayout.A_SYMBOLS1) {
             action = KeyboardLayout.A_CHAR;
         }
         String label = o.optString("l", "");
@@ -161,8 +225,40 @@ final class LayoutStore {
         String longOutput = o.has("lo") ? o.optString("lo", null) : null;
         int icon = o.optInt("i", action == KeyboardLayout.A_EMOJI
                 ? KeyboardLayout.ICON_EMOJI : KeyboardLayout.ICON_NONE);
+        float fixed = (float) o.optDouble("f", 0);
+        if (fixed < 0) fixed = 0;
+        if (fixed > 200) fixed = 200;
+        int fillColor = o.optInt("fc", 0);
+        int textColor = o.optInt("tc", 0);
+        int textSize = o.optInt("ts", 0);
+        if (textSize < 0) textSize = 0;
+        if (textSize > 200) textSize = 200;
+        String[] altLabels = null;
+        String[] altOutputs = null;
+        JSONArray altArray = o.optJSONArray("ao");
+        if (altArray != null && altArray.length() > 0) {
+            altOutputs = new String[altArray.length()];
+            for (int i = 0; i < altArray.length(); i++) {
+                altOutputs[i] = altArray.optString(i, "");
+            }
+            JSONArray labelArray = o.optJSONArray("al");
+            if (labelArray != null && labelArray.length() == altArray.length()) {
+                altLabels = new String[labelArray.length()];
+                for (int i = 0; i < labelArray.length(); i++) {
+                    altLabels[i] = labelArray.optString(i, "");
+                }
+            } else {
+                altLabels = altOutputs.clone();
+            }
+        }
+        if (altOutputs != null) {
+            return new KeyboardLayout.Key(action, label, output, weight,
+                    longLabel, longOutput, icon, fixed,
+                    fillColor, textColor, textSize, altLabels, altOutputs);
+        }
         return new KeyboardLayout.Key(action, label, output, weight,
-                longLabel, longOutput, icon);
+                longLabel, longOutput, icon, fixed,
+                fillColor, textColor, textSize);
     }
 
     private static String defaultLabel(int action) {
@@ -175,6 +271,8 @@ final class LayoutStore {
             case KeyboardLayout.A_SYMBOLS: return "123";
             case KeyboardLayout.A_ABC: return "АБВ";
             case KeyboardLayout.A_EMOJI: return "";
+            case KeyboardLayout.A_SYMBOLS2: return "#+=";
+            case KeyboardLayout.A_SYMBOLS1: return "123";
             default: return "";
         }
     }

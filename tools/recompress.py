@@ -49,7 +49,11 @@ class _BufferedZopfli:
 
 
 def _get_compressor(compress_type, compresslevel=None):
-    if compress_type == zipfile.ZIP_DEFLATED and zopfli_compress is not None:
+    # zopfli выигрывает считанные проценты, но на 45-мегабайтной модели
+    # распаковки он считает минутами. Большие уже сжатые файлы гоним
+    # обычным zlib-9, zopfli оставляем для dex и мелких ресурсов.
+    if (compress_type == zipfile.ZIP_DEFLATED and zopfli_compress is not None
+            and compresslevel != 9):
         return _BufferedZopfli()
     return _default_compressor(compress_type, compresslevel)
 
@@ -75,7 +79,8 @@ def main(argv):
                 zlib_total += len(zlib.compress(data, 9))
             else:
                 zlib_total += len(data)
-            dst.writestr(out, data)
+            level = 9 if len(data) >= 8_000_000 else None
+            dst.writestr(out, data, compresslevel=level)
 
         for path in argv[3:]:
             with open(path, "rb") as fh:

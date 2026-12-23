@@ -1,15 +1,25 @@
 package ru.oxi.xiboard;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
@@ -19,6 +29,7 @@ import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,15 +37,26 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 /** Настройки: тема, клавиши, ввод, словарь. */
 public class SettingsActivity extends Activity {
 
+    static final String EXTRA_ASK_MIC = "ask_mic";
+    private static final int REQUEST_AUDIO = 72;
+    private static final int REQUEST_IMPORT = 73;
+    private static final int REQUEST_MODEL = 74;
+
     private SharedPreferences sp;
     private Theme theme;
     private int themeMode;
     private int accent;
+    private boolean modelBusy;
+    private volatile boolean destroyed;
+    private TextView modelProgressView;
 
     private ScrollView scroll;
     private LinearLayout page;
@@ -51,7 +73,7 @@ public class SettingsActivity extends Activity {
         new LayoutStore(this).load();
         themeMode = Prefs.themeMode(this);
         accent = Prefs.accent(this);
-        theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
+        theme = Prefs.uiTheme(this);
         shownLang = Prefs.activeLang(this);
         shownEnabled = Prefs.enabledLangs(this).toString();
         shownCustoms = KeyboardLayout.customs().size();
@@ -72,13 +94,22 @@ public class SettingsActivity extends Activity {
         setContentView(scroll);
         applyWindowColors();
         buildPage();
+
+        if (getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_ASK_MIC, false)) {
+            scroll.postDelayed(new Runnable() {
+                @Override public void run() {
+                    requestMic();
+                }
+            }, 350);
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
         new LayoutStore(this).load();
-        Theme fresh = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
-        if (fresh.bg != theme.bg || fresh.accent != theme.accent) {
+        Theme fresh = Prefs.uiTheme(this);
+        if (fresh.signature() != theme.signature()) {
             theme = fresh;
             rebuild();
             return;
@@ -96,6 +127,11 @@ public class SettingsActivity extends Activity {
         }
         updateStatus();
         updateLearned();
+    }
+
+    @Override protected void onDestroy() {
+        destroyed = true;
+        super.onDestroy();
     }
 
     private void applyWindowColors() {
@@ -159,9 +195,16 @@ public class SettingsActivity extends Activity {
         addCard(connectionCard());
         addCard(layoutCard());
         addCard(themeCard());
+        addCard(lookCard());
+        addCard(colorsCard());
         addCard(keysCard());
+        addCard(stripCard());
+        addCard(voiceCard());
+        addCard(handCard());
         addCard(inputCard());
+        addCard(clipboardCard());
         addCard(dictionaryCard());
+        addCard(toolsCard());
         addCard(aboutCard());
         updateStatus();
     }
@@ -412,7 +455,7 @@ public class SettingsActivity extends Activity {
     }
 
     private View paletteChip(final int index) {
-        final Theme p = Theme.of(index, accent, Theme.night(SettingsActivity.this));
+        final Theme p = Prefs.themeFor(SettingsActivity.this, index, accent);
         boolean selected = index == themeMode;
 
         LinearLayout box = new LinearLayout(this);
@@ -450,7 +493,7 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 themeMode = index;
                 sp.edit().putInt(Prefs.THEME, index).apply();
-                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
+                theme = Prefs.uiTheme(SettingsActivity.this);
                 rebuild();
             }
         });
@@ -474,7 +517,7 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 accent = index;
                 sp.edit().putInt(Prefs.ACCENT, index).apply();
-                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
+                theme = Prefs.uiTheme(SettingsActivity.this);
                 rebuild();
             }
         });
@@ -502,6 +545,526 @@ public class SettingsActivity extends Activity {
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(theme.border));
     }
 
+    // ------------------------------------------------------------- форма
+
+    private View lookCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Форма", theme));
+
+        TextView note = Ui.text(this,
+                "Зазоры, поля, скругление и размер текста применяются сразу.",
+                12, theme.muted, false);
+        note.setPadding(0, 0, 0, Ui.dp(this, 4));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        card.addView(slider("Зазор между клавишами", " dp",
+                Prefs.GAP_X, Prefs.gapX(this), Prefs.GAP_MIN, Prefs.GAP_MAX));
+        card.addView(slider("Зазор между рядами", " dp",
+                Prefs.GAP_Y, Prefs.gapY(this), Prefs.GAP_MIN, Prefs.GAP_MAX + 4));
+        card.addView(slider("Поле слева и справа", " dp",
+                Prefs.PAD_X, Prefs.padX(this), Prefs.PAD_MIN, Prefs.PAD_MAX));
+        card.addView(slider("Поле сверху и снизу", " dp",
+                Prefs.PAD_Y, Prefs.padY(this), Prefs.PAD_MIN, Prefs.PAD_MAX));
+        card.addView(slider("Скругление клавиш", " dp",
+                Prefs.RADIUS, Prefs.radius(this), Prefs.RADIUS_MIN, Prefs.RADIUS_MAX));
+        card.addView(slider("Размер текста", " %",
+                Prefs.TEXT_SCALE, Prefs.textScale(this),
+                Prefs.TEXT_MIN, Prefs.TEXT_MAX));
+
+        card.addView(Ui.label(this, "Шрифт клавиш", theme));
+        LinearLayout fonts = Ui.row(this);
+        final String[] names = {"Serif", "Sans", "Mono", "Condensed"};
+        final int current = Prefs.font(this);
+        for (int i = 0; i < names.length; i++) {
+            final int value = i;
+            TextView chip = Ui.pill(this, names[i], theme, current == i);
+            chip.setGravity(Gravity.CENTER);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    sp.edit().putInt(Prefs.FONT, value).apply();
+                    theme = Prefs.uiTheme(SettingsActivity.this);
+                    rebuild();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = Ui.dp(this, 5);
+            fonts.addView(chip, lp);
+        }
+        card.addView(fonts);
+        return card;
+    }
+
+    private View slider(final String title, final String suffix,
+                        final String key, int value, final int min,
+                        final int max) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final TextView label = Ui.text(this,
+                title + ": " + value + suffix, 14, theme.text, false);
+        label.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.addView(label);
+
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(Math.max(1, max - min));
+        bar.setProgress(Prefs.clamp(value, min, max) - min);
+        tintSeek(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int progress,
+                                                    boolean fromUser) {
+                int v = min + progress;
+                label.setText(title + ": " + v + suffix);
+                if (fromUser) sp.edit().putInt(key, v).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) { }
+            @Override public void onStopTrackingTouch(SeekBar seek) { }
+        });
+        box.addView(bar);
+        return box;
+    }
+
+    // ------------------------------------------------------------- цвета
+
+    private View colorsCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Свои цвета", theme));
+
+        TextView note = Ui.text(this,
+                "Любой цвет можно переопределить вручную: #RRGGBB или "
+                        + "#AARRGGBB. Сброс возвращает цвет выбранной палитры.",
+                12, theme.muted, false);
+        note.setPadding(0, 0, 0, Ui.dp(this, 6));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        for (int i = 0; i < Prefs.COLOR_COUNT; i++) {
+            card.addView(colorRow(i));
+        }
+
+        TextView reset = Ui.pill(this, "Сбросить все цвета", theme, false);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SharedPreferences.Editor e = sp.edit();
+                for (String key : Prefs.COLOR_KEYS) e.remove(key);
+                e.apply();
+                theme = Prefs.uiTheme(SettingsActivity.this);
+                rebuild();
+            }
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(this, 8);
+        card.addView(reset, rlp);
+        return card;
+    }
+
+    private View colorRow(final int index) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        TextView name = Ui.text(this, Prefs.COLOR_NAMES[index], 14,
+                theme.text, false);
+        row.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        int color = themeColor(theme, index);
+        View swatch = new View(this);
+        swatch.setBackground(Ui.rounded(this, color, theme.border, 3, 1));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 26), Ui.dp(this, 26));
+        row.addView(swatch, slp);
+
+        TextView hex = Ui.text(this, colorText(color), 12,
+                theme.muted, false);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                Ui.dp(this, 86), ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.leftMargin = Ui.dp(this, 8);
+        hex.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        row.addView(hex, hlp);
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editColor(index);
+            }
+        });
+        return row;
+    }
+
+    private int themeColor(Theme t, int index) {
+        switch (index) {
+            case 0: return t.bg;
+            case 1: return t.key;
+            case 2: return t.keyPressed;
+            case 3: return t.special;
+            case 4: return t.specialPressed;
+            case 5: return t.border;
+            case 6: return t.text;
+            case 7: return t.muted;
+            case 8: return t.strip;
+            case 9: return t.accent;
+            case 10: return t.green;
+            case 11: return t.amber;
+            case 12: return t.red;
+            default: return t.text;
+        }
+    }
+
+    private static String colorText(int color) {
+        int alpha = (color >>> 24) & 0xFF;
+        if (alpha == 0xFF) return String.format("#%06X", color & 0xFFFFFF);
+        return String.format("#%08X", color);
+    }
+
+    private void editColor(final int index) {
+        final int current = themeColor(theme, index);
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 18), Ui.dp(this, 18),
+                Ui.dp(this, 18), Ui.dp(this, 14));
+        box.setBackground(Ui.rounded(this, theme.key, theme.border, 3, 1));
+
+        box.addView(Ui.text(this, "Цвет: " + Prefs.COLOR_NAMES[index],
+                20, theme.text, true));
+
+        final View preview = new View(this);
+        preview.setBackground(Ui.rounded(this, current, theme.border, 4, 1));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+        plp.topMargin = Ui.dp(this, 12);
+        box.addView(preview, plp);
+
+        final EditText hex = colorField(colorText(current));
+        hex.setSingleLine(true);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = Ui.dp(this, 10);
+        box.addView(hex, hlp);
+
+        hex.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a,
+                                                    int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a,
+                                                int b, int c) { }
+            @Override public void afterTextChanged(Editable s) {
+                Integer color = parseColor(s.toString());
+                if (color != null) {
+                    preview.setBackground(Ui.rounded(SettingsActivity.this,
+                            color, theme.border, 4, 1));
+                }
+            }
+        });
+
+        LinearLayout buttons = Ui.row(this);
+        buttons.setGravity(Gravity.END);
+        buttons.setPadding(0, Ui.dp(this, 14), 0, 0);
+
+        TextView clear = Ui.pill(this, "Сбросить", theme, false);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sp.edit().remove(Prefs.COLOR_KEYS[index]).apply();
+                theme = Prefs.uiTheme(SettingsActivity.this);
+                rebuild();
+                d.dismiss();
+            }
+        });
+        buttons.addView(clear);
+
+        TextView cancel = Ui.pill(this, "Отмена", theme, false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = Ui.dp(this, 6);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        buttons.addView(cancel, clp);
+
+        TextView ok = Ui.pill(this, "Сохранить", theme, true);
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = Ui.dp(this, 6);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Integer color = parseColor(hex.getText().toString());
+                if (color == null) {
+                    Ui.toast(SettingsActivity.this, "нужен цвет вида #RRGGBB");
+                    return;
+                }
+                sp.edit().putInt(Prefs.COLOR_KEYS[index], color).apply();
+                theme = Prefs.uiTheme(SettingsActivity.this);
+                rebuild();
+                d.dismiss();
+            }
+        });
+        buttons.addView(ok, olp);
+        box.addView(buttons);
+
+        d.setContentView(box);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    Color.TRANSPARENT));
+            w.setDimAmount(0.6f);
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+        d.show();
+        if (w != null) {
+            int width = getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.round(width * 0.9f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private Integer parseColor(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        if (!s.startsWith("#")) s = "#" + s;
+        try {
+            return Color.parseColor(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private EditText colorField(String text) {
+        EditText e = new EditText(this);
+        e.setText(text);
+        e.setHint("#RRGGBB");
+        e.setHintTextColor(theme.muted);
+        e.setTextColor(theme.text);
+        e.setTextSize(16);
+        e.setTypeface(android.graphics.Typeface.MONOSPACE);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setSingleLine(true);
+        e.setPadding(Ui.dp(this, 10), Ui.dp(this, 8),
+                Ui.dp(this, 10), Ui.dp(this, 8));
+        e.setBackground(Ui.rounded(this, theme.bg, theme.border, 3, 1));
+        return e;
+    }
+
+    // ------------------------------------------------------------- полоса
+
+    private View stripCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Полоса над клавиатурой", theme));
+
+        TextView note = Ui.text(this,
+                "Что показывать в верхней полосе. Подсказки включаются ниже, "
+                        + "в разделе «Ввод».",
+                12, theme.muted, false);
+        note.setPadding(0, 0, 0, Ui.dp(this, 6));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        card.addView(toggle("Язык", "кнопка текущей раскладки",
+                Prefs.STRIP_LANG, true));
+        card.addView(toggle("Эмодзи", "значок эмодзи",
+                Prefs.STRIP_EMOJI, true));
+        card.addView(toggle("Буфер обмена", "значок истории",
+                Prefs.STRIP_CLIP, true));
+        card.addView(toggle("Микрофон", "голосовой ввод",
+                Prefs.STRIP_MIC, true));
+        card.addView(toggle("Слушать до нажатия",
+                "фразы вставляются по паузам, запись не обрывается",
+                Prefs.VOICE_CONTINUOUS, true));
+
+        TextView voiceNote = Ui.text(this,
+                "Голос работает без сети: тап по микрофону — слушать, "
+                        + "долгое нажатие — большая кнопка, пробел, Enter и "
+                        + "Backspace на своих местах. Лёгкая модель уже "
+                        + "внутри; более точную можно добавить ниже.",
+                12, theme.muted, false);
+        voiceNote.setPadding(0, 0, 0, Ui.dp(this, 4));
+        voiceNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(voiceNote);
+
+        if (!hasMicPermission()) {
+            TextView grant = Ui.pill(this, "Разрешить микрофон", theme, true);
+            grant.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    requestMic();
+                }
+            });
+            card.addView(grant);
+            TextView why = Ui.text(this,
+                    "Без разрешения голосовой ввод не запустится. "
+                            + "Лёгкая модель уже лежит в приложении, интернет "
+                            + "не нужен.",
+                    11, theme.muted, false);
+            why.setPadding(0, Ui.dp(this, 6), 0, 0);
+            why.setLineSpacing(Ui.dp(this, 3), 1f);
+            card.addView(why);
+        }
+
+        card.addView(toggle("Настройки", "шестерёнка",
+                Prefs.STRIP_SETTINGS, true));
+
+        card.addView(slider("Высота полосы", " dp",
+                Prefs.STRIP_HEIGHT, Prefs.stripHeight(this),
+                Prefs.STRIP_HEIGHT_MIN, Prefs.STRIP_HEIGHT_MAX));
+        card.addView(slider("Размер подсказок", " sp",
+                Prefs.SUGGESTION_SIZE, Prefs.suggestionSize(this),
+                Prefs.SUGGESTION_SIZE_MIN, Prefs.SUGGESTION_SIZE_MAX));
+        return card;
+    }
+
+    // ----------------------------------------------------------------- голос
+
+    private View voiceCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Голос и модель", theme));
+
+        final File custom = VoiceEngine.customModelDir(this);
+        String active = VoiceEngine.activeModelName(this);
+        TextView modelState = Ui.text(this,
+                "Модель: " + active + (custom == null ? " (встроенная)" : " (своя)"),
+                14, theme.text, true);
+        modelState.setLineSpacing(Ui.dp(this, 2), 1f);
+        card.addView(modelState);
+
+        TextView note = Ui.text(this,
+                "Встроенная лёгкая модель работает сразу и полностью офлайн. "
+                        + "Для точной диктовки можно импортировать русскую модель "
+                        + "Vosk в zip: vosk-model-ru-0.42 (1.8 ГБ, лучшая) или "
+                        + "vosk-model-ru-0.22 (1.5 ГБ). Скачай zip в браузере, "
+                        + "распакуй не нужно — просто выбери файл здесь. "
+                        + "Модель хранится внутри приложения, сеть при "
+                        + "распознавании не используется.",
+                12, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 10));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        LinearLayout buttons = Ui.row(this);
+        TextView importBtn = Ui.pill(this,
+                modelBusy ? "Импортирую…" : (custom == null ? "Импортировать модель" : "Заменить модель"),
+                theme, true);
+        if (!modelBusy) {
+            importBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try {
+                        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        pick.addCategory(Intent.CATEGORY_OPENABLE);
+                        pick.setType("*/*");
+                        startActivityForResult(pick, REQUEST_MODEL);
+                    } catch (Exception e) {
+                        Ui.toast(SettingsActivity.this, "нет файлового менеджера");
+                    }
+                }
+            });
+        }
+        buttons.addView(importBtn);
+
+        if (custom != null && !modelBusy) {
+            TextView remove = Ui.pill(this, "Удалить свою", theme, false);
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap.leftMargin = Ui.dp(this, 8);
+            remove.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Ui.confirm(SettingsActivity.this, theme,
+                            "Удалить свою модель?",
+                            "Голос снова будет использовать встроенную лёгкую модель.",
+                            "Удалить", new Runnable() {
+                                @Override public void run() {
+                                    VoiceEngine.removeCustomModel(SettingsActivity.this);
+                                    rebuild();
+                                    Ui.toast(SettingsActivity.this,
+                                            "своя модель удалена");
+                                }
+                            });
+                }
+            });
+            buttons.addView(remove, gap);
+        }
+        card.addView(buttons);
+
+        modelProgressView = Ui.text(this,
+                modelBusy ? "Распаковываю модель…" : "",
+                12, theme.accent, false);
+        modelProgressView.setPadding(0, Ui.dp(this, 8), 0, 0);
+        modelProgressView.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(modelProgressView);
+        return card;
+    }
+
+    private void importModel(final Uri uri) {
+        if (modelBusy || uri == null) return;
+        modelBusy = true;
+        if (modelProgressView != null) {
+            modelProgressView.setText("Открываю файл модели…");
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new IOException("не удалось открыть файл");
+                    try {
+                        VoiceEngine.installCustomModel(SettingsActivity.this, in,
+                                new VoiceEngine.Progress() {
+                                    @Override public void onStatus(final String text) {
+                                        if (destroyed) return;
+                                        runOnUiThread(new Runnable() {
+                                            @Override public void run() {
+                                                if (!destroyed && modelProgressView != null) {
+                                                    modelProgressView.setText(text);
+                                                }
+                                            }
+                                        });
+                                    }
+
+                                    @Override public boolean cancelled() {
+                                        return destroyed || isFinishing() || isDestroyed();
+                                    }
+                                });
+                    } finally {
+                        try {
+                            in.close();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (destroyed) return;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (destroyed) return;
+                            modelBusy = false;
+                            Ui.toast(SettingsActivity.this, "модель установлена");
+                            rebuild();
+                        }
+                    });
+                } catch (final Exception e) {
+                    if (destroyed) return;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (destroyed) return;
+                            modelBusy = false;
+                            String msg = e.getMessage();
+                            if (msg == null || msg.trim().isEmpty()) {
+                                msg = e.getClass().getSimpleName();
+                            }
+                            Ui.toast(SettingsActivity.this,
+                                    "не удалось: " + msg);
+                            rebuild();
+                        }
+                    });
+                }
+            }
+        }, "xiboard-model-import").start();
+    }
+
     // --------------------------------------------------------------- клавиши
 
     private View keysCard() {
@@ -518,6 +1081,23 @@ public class SettingsActivity extends Activity {
                 Prefs.SOUND, false));
         card.addView(toggle("Вибрация", "отклик при нажатии",
                 Prefs.VIBRATE, true));
+        card.addView(toggle("Свайп-набор", "вести палец по буквам",
+                Prefs.GESTURE, true));
+        card.addView(toggle("Shift на долгом", "фиксация заглавных",
+                Prefs.SHIFT_LOCK, true));
+
+        card.addView(slider("Долгое нажатие", " мс",
+                Prefs.LONG_PRESS, Prefs.longPressMs(this),
+                Prefs.LONG_PRESS_MIN, Prefs.LONG_PRESS_MAX));
+        card.addView(slider("Задержка повтора Backspace", " мс",
+                Prefs.REPEAT_DELAY, Prefs.repeatDelayMs(this),
+                Prefs.REPEAT_DELAY_MIN, Prefs.REPEAT_DELAY_MAX));
+        card.addView(slider("Повтор Backspace", " мс",
+                Prefs.REPEAT_EVERY, Prefs.repeatEveryMs(this),
+                Prefs.REPEAT_EVERY_MIN, Prefs.REPEAT_EVERY_MAX));
+        card.addView(slider("Порог свайпа", " dp",
+                Prefs.SWIPE_THRESHOLD, Prefs.swipeThresholdDp(this),
+                Prefs.SWIPE_MIN, Prefs.SWIPE_MAX));
 
         final TextView vibLabel = Ui.text(this,
                 "Сила вибрации: " + Prefs.vibrateMs(this) + " мс", 14,
@@ -543,6 +1123,318 @@ public class SettingsActivity extends Activity {
         });
         card.addView(vib);
         return card;
+    }
+
+    // ------------------------------------------------------------ одна рука
+
+    private View handCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Одна рука", theme));
+
+        TextView note = Ui.text(this,
+                "Клавиатура прижимается к выбранной стороне и становится уже. "
+                        + "Удобно на большом экране.",
+                13, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 8));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        LinearLayout row = Ui.row(this);
+        final String[] names = {"Обычная", "Левая", "Правая"};
+        final int current = Prefs.hand(this);
+        for (int i = 0; i < names.length; i++) {
+            final int value = i;
+            TextView chip = Ui.pill(this, names[i], theme, current == i);
+            chip.setGravity(Gravity.CENTER);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    sp.edit().putInt(Prefs.HAND, value).apply();
+                    rebuild();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = Ui.dp(this, 6);
+            row.addView(chip, lp);
+        }
+        card.addView(row);
+
+        final TextView widthLabel = Ui.text(this,
+                "Ширина: " + Prefs.handWidth(this) + "%", 14, theme.text, false);
+        widthLabel.setPadding(0, Ui.dp(this, 12), 0, 0);
+        card.addView(widthLabel);
+
+        SeekBar width = new SeekBar(this);
+        width.setMax(35);
+        width.setProgress(Prefs.handWidth(this) - 65);
+        tintSeek(width);
+        width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress,
+                                                    boolean fromUser) {
+                int value = 65 + progress;
+                widthLabel.setText("Ширина: " + value + "%");
+                if (fromUser) {
+                    sp.edit().putInt(Prefs.HAND_WIDTH, value).apply();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        card.addView(width);
+        return card;
+    }
+
+    // ----------------------------------------------------------- буфер обмена
+
+    /**
+     * Ряд «пределы истории»: готовые значения, «∞» и своё число.
+     * {@code scale} переводит введённое число в хранимое значение
+     * (килобайты → символы). 0 значит «без ограничения».
+     */
+    private View clipLimit(final String title, final String key,
+                           int[] presets, String[] labels, final int current,
+                           final int scale, final String hint, String ownLabel) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, Ui.dp(this, 9), 0, 0);
+
+        TextView name = Ui.text(this, title, 13, theme.muted, false);
+        box.addView(name);
+
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 4), 0, 0);
+        boolean preset = false;
+        for (int i = 0; i < presets.length; i++) {
+            final int value = presets[i];
+            if (current == value) preset = true;
+            TextView chip = Ui.pill(this, labels[i], theme, current == value);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    sp.edit().putInt(key, value).apply();
+                    rebuild();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = Ui.dp(this, 4);
+            row.addView(chip, lp);
+        }
+
+        TextView inf = Ui.pill(this, "\u221e", theme, current == 0);
+        inf.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sp.edit().putInt(key, 0).apply();
+                rebuild();
+            }
+        });
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.leftMargin = Ui.dp(this, 4);
+        row.addView(inf, ilp);
+
+        TextView own = Ui.pill(this, ownLabel, theme, !preset && current != 0);
+        own.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                askNumber(title, hint, scale, key);
+            }
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = Ui.dp(this, 4);
+        row.addView(own, olp);
+
+        box.addView(row);
+        return box;
+    }
+
+    private void askNumber(String title, String hint, final int scale,
+                           final String key) {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSingleLine(true);
+        input.setHint(hint);
+        input.setTextColor(0xFFFFFFFF);
+        input.setHintTextColor(0xFF9C9C9C);
+
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(hint)
+                .setView(input)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сохранить",
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                int n;
+                                try {
+                                    n = Integer.parseInt(
+                                            input.getText().toString().trim());
+                                } catch (Exception e) {
+                                    n = 0;
+                                }
+                                if (n < 0) n = 0;
+                                sp.edit().putInt(key, n * scale).apply();
+                                rebuild();
+                            }
+                        })
+                .show();
+    }
+
+    private View clipboardCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Буфер обмена", theme));
+
+        card.addView(toggle("История копий", "лимиты можно снять или задать свои",
+                Prefs.CLIPBOARD, true));
+        card.addView(toggle("Скриншоты", "сразу в истории и хранятся всегда",
+                Prefs.SCREENSHOTS, true));
+
+        card.addView(clipLimit("Копий в истории", Prefs.CLIP_ITEMS,
+                new int[]{20, 60, 200},
+                new String[]{"20", "60", "200"},
+                Prefs.clipItems(this), 1,
+                "Сколько текстовых копий держать. 0 — без ограничения.", "своё"));
+        card.addView(clipLimit("Общий размер текста", Prefs.CLIP_CHARS,
+                new int[]{200_000, 2_000_000, 20_000_000},
+                new String[]{"200 КБ", "2 МБ", "20 МБ"},
+                Prefs.clipChars(this), 1000,
+                "Общий размер текстов в истории. Введи килобайты; 0 — без ограничения.",
+                "своё"));
+        card.addView(clipLimit("Срок хранения", Prefs.CLIP_DAYS,
+                new int[]{1, 7, 30},
+                new String[]{"1 день", "7 дней", "30 дней"},
+                Prefs.clipDays(this), 1,
+                "Сколько дней держать обычные копии. Введи дни; 0 — без ограничения.",
+                "своё"));
+
+        TextView note = Ui.text(this,
+                "Скопированный текст или картинка сразу появляются кнопкой "
+                        + "в полосе над клавиатурой: один тап — вставка. "
+                        + "Долгое нажатие открывает историю. Закреплённые "
+                        + "записи не стареют, скриншоты не удаляются никогда — "
+                        + "даже если снимок убрать из галереи.",
+                12, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        if (canReadImages()) {
+            TextView granted = Ui.text(this,
+                    "Доступ к фото разрешён: новые скриншоты появляются сами.",
+                    12, theme.muted, false);
+            granted.setPadding(0, 0, 0, Ui.dp(this, 8));
+            card.addView(granted);
+        } else {
+            TextView grant = Ui.pill(this, "Разрешить доступ к фото", theme, true);
+            grant.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    requestImagePermission();
+                }
+            });
+            card.addView(grant);
+            TextView why = Ui.text(this,
+                    "Нужно только чтобы заметить новый скриншот. Выбери «Разрешить "
+                            + "все», иначе видны не все снимки. Без разрешения "
+                            + "работает вставка картинок, скопированных вручную.",
+                    11, theme.muted, false);
+            why.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+            why.setLineSpacing(Ui.dp(this, 3), 1f);
+            card.addView(why);
+        }
+
+        TextView clear = Ui.pill(this, "Очистить историю", theme, false);
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new ClipboardStore(SettingsActivity.this).clear();
+                Ui.toast(SettingsActivity.this, "история очищена");
+            }
+        });
+        card.addView(clear);
+        return card;
+    }
+
+    private boolean canReadImages() {
+        String permission = Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_IMAGES
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean hasMicPermission() {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(
+                Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestMic() {
+        if (hasMicPermission()) {
+            Ui.toast(this, "микрофон уже разрешён");
+            rebuild();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                REQUEST_AUDIO);
+    }
+
+    private void requestImagePermission() {
+        String permission = Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_IMAGES
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            rebuild();
+            return;
+        }
+        requestPermissions(new String[]{permission}, 71);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,
+                                                    String[] permissions,
+                                                    int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_AUDIO) {
+            boolean ok = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Ui.toast(this, ok ? "микрофон разрешён"
+                    : "без микрофона голосовой ввод не работает");
+            rebuild();
+            return;
+        }
+        if (requestCode != 71) return;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            sp.edit().putBoolean(Prefs.SCREENSHOTS, true)
+                    .putLong(Prefs.SCREENSHOTS_BOOT, System.currentTimeMillis())
+                    .apply();
+            Ui.toast(this, "доступ к фото разрешён");
+        } else {
+            Ui.toast(this, "без доступа скриншоты не подсказываются");
+        }
+        rebuild();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode,
+                                              Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQUEST_MODEL) {
+            if (data.getData() != null) importModel(data.getData());
+            return;
+        }
+        if (requestCode != REQUEST_IMPORT || data.getData() == null) {
+            return;
+        }
+        try {
+            int applied = Backup.importFrom(this, data.getData());
+            themeMode = Prefs.themeMode(this);
+            accent = Prefs.accent(this);
+            theme = Prefs.uiTheme(this);
+            rebuild();
+            Ui.toast(this, "импортировано настроек: " + applied);
+        } catch (Exception e) {
+            Ui.toast(this, "импорт не удался: " + e.getMessage());
+        }
     }
 
     private View toggle(String title, String subtitle, final String key,
@@ -589,15 +1481,24 @@ public class SettingsActivity extends Activity {
 
         card.addView(toggle("Автозамена", "слова от 5 русских / 4 английских букв",
                 Prefs.AUTOCORRECT, true));
+        TextView undoNote = Ui.text(this,
+                "Если автозамена ошиблась — нажми «↩» в полосе над клавиатурой "
+                        + "или Backspace: вернётся слово, которое ты напечатал.",
+                12, theme.muted, false);
+        undoNote.setPadding(Ui.dp(this, 2), 0, Ui.dp(this, 2), Ui.dp(this, 10));
+        undoNote.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(undoNote);
         card.addView(toggle("Заглавные автоматически",
                 "после точки, в начале поля и после Enter",
                 Prefs.AUTOCAP, true));
         card.addView(toggle("Точка двойным пробелом", "два пробела → «. »",
                 Prefs.DOUBLE_SPACE, true));
-        card.addView(toggle("Свайп по пробелу", "переключение языка",
+        card.addView(toggle("Свайп по пробелу", "двигать курсор влево-вправо",
                 Prefs.SWIPE_SPACE, true));
         card.addView(toggle("Учить новые слова", "добавлять слова не из словаря",
                 Prefs.LEARN, true));
+        card.addView(toggle("Недавние эмодзи", "последние эмодзи в начале страницы",
+                Prefs.EMOJI_RECENT, true));
         return card;
     }
 
@@ -611,7 +1512,7 @@ public class SettingsActivity extends Activity {
         card.addView(learnedView);
 
         TextView builtIn = Ui.text(this,
-                "Встроенный словарь: 47 000 русских, 30 000 английских, 20 000 греческих слов.",
+                "Встроенный словарь: 160 000 русских, 100 000 английских, 50 000 греческих слов.",
                 13, theme.muted, false);
         builtIn.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         builtIn.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -656,6 +1557,149 @@ public class SettingsActivity extends Activity {
         return card;
     }
 
+    // ------------------------------------------------ резервная копия, ошибки
+
+    private View toolsCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Настройки и диагностика", theme));
+
+        TextView note = Ui.text(this,
+                "Резервная копия — один JSON-файл: все настройки и личный "
+                        + "словарь. Лежит в Download/xiboard. Импорт заменит "
+                        + "текущие значения.",
+                12, theme.muted, false);
+        note.setPadding(0, 0, 0, Ui.dp(this, 8));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        LinearLayout buttons = Ui.row(this);
+        TextView export = Ui.pill(this, "Экспорт", theme, true);
+        export.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Backup.Exported done = Backup.export(SettingsActivity.this);
+                    Ui.toast(SettingsActivity.this,
+                            "сохранено: " + done.where + "/" + done.name);
+                } catch (Exception e) {
+                    Ui.toast(SettingsActivity.this,
+                            "не удалось сохранить: " + e.getMessage());
+                }
+            }
+        });
+        TextView importBtn = Ui.pill(this, "Импорт", theme, false);
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, REQUEST_IMPORT);
+                } catch (Exception e) {
+                    Ui.toast(SettingsActivity.this, "нет файлового менеджера");
+                }
+            }
+        });
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 8);
+        buttons.addView(export);
+        buttons.addView(importBtn, gap);
+        card.addView(buttons);
+
+        TextView crashTitle = Ui.text(this, "Ошибки", 14, theme.text, true);
+        crashTitle.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 2));
+        card.addView(crashTitle);
+
+        final String crash = CrashLog.lastText(this);
+        TextView crashState = Ui.text(this,
+                crash.isEmpty()
+                        ? "Журнал пуст — падений не было."
+                        : "Есть запись: " + firstLine(crash),
+                12, theme.muted, false);
+        crashState.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(crashState);
+
+        if (!crash.isEmpty()) {
+            LinearLayout crashButtons = Ui.row(this);
+            crashButtons.setPadding(0, Ui.dp(this, 8), 0, 0);
+            TextView look = Ui.pill(this, "Показать", theme, true);
+            look.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showCrash(crash);
+                }
+            });
+            TextView clearLog = Ui.pill(this, "Стереть", theme, false);
+            clearLog.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new java.io.File(getFilesDir(), "crash-last.txt").delete();
+                    rebuild();
+                }
+            });
+            LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            g2.leftMargin = Ui.dp(this, 8);
+            crashButtons.addView(look);
+            crashButtons.addView(clearLog, g2);
+            card.addView(crashButtons);
+        }
+
+        return card;
+    }
+
+    /** Самая полезная строка журнала: тип исключения, а не версия. */
+    private static String firstLine(String text) {
+        String pick = "";
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            if (t.contains("Exception") || t.contains("Error")
+                    || t.startsWith("at ")) {
+                pick = t;
+                break;
+            }
+        }
+        if (pick.isEmpty()) {
+            int end = text.indexOf('\n');
+            pick = end > 0 ? text.substring(0, end) : text;
+        }
+        return pick.length() > 100 ? pick.substring(0, 100) + "…" : pick;
+    }
+
+    private void showCrash(final String text) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 14), Ui.dp(this, 10),
+                Ui.dp(this, 14), Ui.dp(this, 10));
+        box.setBackgroundColor(theme.bg);
+        ScrollView scroller = new ScrollView(this);
+        TextView view = Ui.text(this, text, 11, theme.text, false);
+        view.setTypeface(android.graphics.Typeface.MONOSPACE);
+        view.setTextIsSelectable(true);
+        scroller.addView(view);
+        box.addView(scroller, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 320)));
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Последняя ошибка")
+                .setView(box)
+                .setPositiveButton("Скопировать", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager)
+                                        getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                    "xiboard crash", text));
+                            Ui.toast(SettingsActivity.this, "скопировано");
+                        }
+                    }
+                })
+                .setNegativeButton("Закрыть", null);
+        b.show();
+    }
+
     // ----------------------------------------------------------- о программе
 
     private View aboutCard() {
@@ -666,7 +1710,7 @@ public class SettingsActivity extends Activity {
                 theme.text, false);
         card.addView(version);
         TextView font = Ui.text(this,
-                "Source Serif 4 (OFL). Без AndroidX.\nСеть не используется. Разрешение: VIBRATE.",
+                "Source Serif 4 (OFL). Без AndroidX.\nСеть не используется. Разрешение: VIBRATE; доступ к фото — только для подсказки скриншотов.",
                 12, theme.muted, false);
         font.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
         font.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -682,7 +1726,7 @@ public class SettingsActivity extends Activity {
                                 sp.edit().clear().apply();
                                 themeMode = Prefs.themeMode(SettingsActivity.this);
                                 accent = Prefs.accent(SettingsActivity.this);
-                                theme = Theme.of(themeMode, accent, Theme.night(SettingsActivity.this));
+                                theme = Prefs.uiTheme(SettingsActivity.this);
                                 rebuild();
                                 Ui.toast(SettingsActivity.this, "настройки сброшены");
                             }
@@ -698,7 +1742,7 @@ public class SettingsActivity extends Activity {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
             return p.versionName + " (" + p.versionCode + ")";
         } catch (Exception e) {
-            return "1.5";
+            return "2.3";
         }
     }
 }

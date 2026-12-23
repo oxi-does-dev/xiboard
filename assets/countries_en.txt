@@ -1,0 +1,200 @@
+# Страны: mledoze/countries (ODbL), названия сверены вручную
+# формат: каноническое имя<TAB>алиас[<TAB>алиас...]
+# «!» перед словом: исправлять только с заглавной буквы
+Afghanistan
+Albania
+Algeria
+Andorra
+Angola
+Antigua and Barbuda
+Argentina
+Armenia
+Australia
+Austria
+Azerbaijan
+Bahamas
+Bahrain
+Bangladesh	East Pakistan
+Barbados
+Belarus	Byelorussia	Belorussia
+Belgium
+Belize	British Honduras
+Benin	Dahomey
+Bhutan
+Bolivia
+Bosnia and Herzegovina	Bosnia	Bosnia-Herzegovina	Bosnia Herzegovina
+Botswana
+Brazil
+Brunei
+Bulgaria
+Burkina Faso	Upper Volta
+Burundi
+Cabo Verde	Cape Verde
+Cambodia	Kampuchea
+Cameroon
+Canada
+Central African Republic	Ubangi-Shari
+!Chad
+!Chile
+!China
+Colombia
+Comoros
+!Congo	Congo-Brazzaville
+Costa Rica
+Croatia
+Cuba
+Cyprus
+Czechia
+Côte d'Ivoire	Ivory Coast	the Ivory Coast
+Denmark
+Djibouti	French Somaliland
+Dominica
+Dominican Republic
+DR Congo	Zaire	Congo-Kinshasa	Belgian Congo
+Ecuador
+Egypt
+El Salvador
+Equatorial Guinea
+Eritrea
+Estonia
+Eswatini	Swaziland
+Ethiopia	Abyssinia
+Fiji
+Finland
+France
+Gabon
+Gambia
+!Georgia
+Germany
+Ghana
+Greece
+Grenada
+Guatemala
+!Guinea
+Guinea-Bissau	Guinea Bissau	Portuguese Guinea
+Guyana	British Guiana
+Haiti
+Honduras
+Hungary
+Iceland
+!India
+Indonesia
+Iran	Persia
+Iraq
+Ireland
+Israel
+Italy
+Jamaica
+!Japan
+!Jordan
+Kazakhstan
+Kenya
+Kiribati
+Kosovo
+Kuwait
+Kyrgyzstan	Kirghizia
+Laos
+Latvia
+Lebanon
+Lesotho
+Liberia
+Libya
+Liechtenstein
+Lithuania
+Luxembourg
+Madagascar
+Malawi	Nyasaland
+Malaysia
+Maldives
+!Mali
+Malta
+Marshall Islands
+Mauritania
+Mauritius
+Mexico
+Micronesia
+Moldova	Moldavia
+Monaco
+Mongolia
+Montenegro
+!Morocco
+Mozambique
+Myanmar	Burma
+Namibia	South West Africa
+Naoero	Nauru
+Nepal
+Netherlands	!Holland
+New Zealand
+Nicaragua
+!Niger
+Nigeria
+North Korea
+North Macedonia	Macedonia	Republic of Macedonia	FYROM
+Norway
+!Oman
+Pakistan
+Palau
+Palestine
+!Panama
+Papua New Guinea
+Paraguay
+!Peru
+Philippines
+Poland
+Portugal
+Qatar
+Romania
+Russia
+Rwanda
+Saint Kitts and Nevis
+Saint Lucia
+Saint Vincent and the Grenadines
+Samoa
+San Marino
+Saudi Arabia
+Senegal
+Serbia
+Seychelles
+Sierra Leone
+Singapore
+Slovakia
+Slovenia
+Solomon Islands
+Somalia
+South Africa
+South Korea
+South Sudan
+Spain
+Sri Lanka	!Ceylon
+Sudan
+Suriname	Dutch Guiana
+Sweden
+Switzerland
+Syria
+São Tomé and Príncipe
+Taiwan
+Tajikistan
+Tanzania
+Thailand	Siam
+Timor-Leste	East Timor	Timor Leste	Portuguese Timor
+Togo
+Tonga
+Trinidad and Tobago
+Tunisia
+Turkmenistan	Turkmenia
+Tuvalu
+Türkiye	!Turkey
+Uganda
+Ukraine	the Ukraine
+United Arab Emirates
+United Kingdom
+United States
+Uruguay
+Uzbekistan
+Vanuatu	New Hebrides
+Vatican City
+Venezuela
+Vietnam
+Yemen
+Zambia	Northern Rhodesia
+Zimbabwe	Rhodesia	Southern Rhodesia

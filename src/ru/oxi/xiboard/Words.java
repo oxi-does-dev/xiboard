@@ -20,6 +20,9 @@ final class Words {
     private final Map<String, Integer> user = new HashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    private CountryNames countriesEn;
+    private CountryNames countriesRu;
+
     private volatile boolean ready;
     private volatile boolean started;
 
@@ -36,11 +39,27 @@ final class Words {
         started = true;
         new Thread(new Runnable() {
             @Override public void run() {
-                List<String> lines = new ArrayList<>(65000);
+                List<String> lines = new ArrayList<>(360000);
                 read("ru_words.txt", lines);
+                read("ru_extra.txt", lines);
                 read("en_words.txt", lines);
                 read("el_words.txt", lines);
+                final DictBloom bloomRu = loadBloom("known_ru.bin");
+                final DictBloom bloomEn = loadBloom("known_en.bin");
+                list.setKnownWords(new WordList.KnownWords() {
+                    @Override public boolean contains(String folded) {
+                        if (WordUtil.isCyrillic(folded)) {
+                            return bloomRu != null && bloomRu.contains(folded);
+                        }
+                        if (WordUtil.isAsciiWord(folded)) {
+                            return bloomEn != null && bloomEn.contains(folded);
+                        }
+                        return false;
+                    }
+                });
                 list.load(lines);
+                countriesEn = CountryNames.load(ctx, "countries_en.txt");
+                countriesRu = CountryNames.load(ctx, "countries_ru.txt");
                 synchronized (user) {
                     user.clear();
                     user.putAll(WordStore.all(ctx));
@@ -67,6 +86,23 @@ final class Words {
         }
     }
 
+    private DictBloom loadBloom(String asset) {
+        java.io.InputStream in = null;
+        try {
+            in = ctx.getAssets().open(asset);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            byte[] bytes = out.toByteArray();
+            return bytes.length == 0 ? null : new DictBloom(bytes);
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (in != null) try { in.close(); } catch (Exception ignored) { }
+        }
+    }
+
     void reloadUser() {
         Map<String, Integer> fresh = WordStore.all(ctx);
         synchronized (user) {
@@ -82,6 +118,23 @@ final class Words {
         }
     }
 
+    List<String> swipe(String path, int limit) {
+        if (!ready) return new ArrayList<>();
+        synchronized (user) {
+            return list.swipe(path, limit, user);
+        }
+    }
+
+    /** Свайп с геометрией: точки пути и центры клавиш текущей раскладки. */
+    List<String> swipe(String path, int limit, float[] xs, float[] ys,
+                       java.util.Map<Character, float[]> centers,
+                       float keySize) {
+        if (!ready) return new ArrayList<>();
+        synchronized (user) {
+            return list.swipe(path, limit, user, xs, ys, centers, keySize);
+        }
+    }
+
     String correct(String word) {
         if (!ready) return null;
         synchronized (user) {
@@ -90,7 +143,24 @@ final class Words {
     }
 
     boolean known(String word) {
-        return ready && list.isKnown(word);
+        if (!ready) return false;
+        String w = WordUtil.normalize(word);
+        if (list.isKnown(w) || list.completeKnown(w)) return true;
+        synchronized (user) {
+            Integer n = user.get(w);
+            return n != null && n >= 2;
+        }
+    }
+
+    /** Страна/старое название перед курсором; null — не наше дело. */
+    CountryNames.Fix countryFix(String before, String word, String dictLang) {
+        if (!ready || word == null || word.isEmpty()) return null;
+        CountryNames table;
+        if ("ru".equals(dictLang)) table = countriesRu;
+        else if ("en".equals(dictLang)) table = countriesEn;
+        else return null;
+        if (table == null) return null;
+        return table.fix(before, word, known(word));
     }
 
     /** Запоминаем только то, чего нет во встроенном словаре. */
@@ -102,7 +172,7 @@ final class Words {
             char c = w.charAt(i);
             if (!Character.isLetter(c) && c != '\'' && c != '-') return;
         }
-        if (list.isKnown(w)) return;
+        if (list.isKnown(w) || list.completeKnown(w)) return;
         int n = WordStore.learn(ctx, w);
         if (n <= 0) return;
         synchronized (user) {

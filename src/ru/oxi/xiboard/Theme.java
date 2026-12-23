@@ -96,6 +96,53 @@ final class Theme {
         return build(resolve(mode, false), accentIndex);
     }
 
+    /**
+     * Переопределения цветов: -1 — оставить как в палитре.
+     * Порядок: фон, клавиша, нажатая, служебная, нажатая служебная,
+     * рамка, текст, вторичный текст, полоса, акцент.
+     */
+    static Theme withOverrides(Theme base, int[] overrides) {
+        if (base == null || overrides == null
+                || overrides.length < 13) return base;
+        boolean any = false;
+        for (int v : overrides) {
+            if (v != -1) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return base;
+        int bg = pick(overrides[0], base.bg);
+        int key = pick(overrides[1], base.key);
+        int keyPressed = pick(overrides[2], base.keyPressed);
+        int special = pick(overrides[3], base.special);
+        int specialPressed = pick(overrides[4], base.specialPressed);
+        int border = pick(overrides[5], base.border);
+        int text = pick(overrides[6], base.text);
+        int muted = pick(overrides[7], base.muted);
+        int strip = pick(overrides[8], base.strip);
+        int accent = pick(overrides[9], base.accent);
+        int green = pick(overrides[10], base.green);
+        int amber = pick(overrides[11], base.amber);
+        int red = pick(overrides[12], base.red);
+        boolean outline = base.outlineAccent && overrides[9] == -1;
+        return new Theme(bg, key, keyPressed, special, specialPressed,
+                border, text, muted, strip, accent, green,
+                amber, red, base.light, outline);
+    }
+
+    private static int pick(int value, int fallback) {
+        return value == -1 ? fallback : value;
+    }
+
+    int signature() {
+        return java.util.Arrays.hashCode(new int[]{
+                bg, key, keyPressed, special, specialPressed, border,
+                text, muted, strip, accent, onAccent, green, amber, red,
+                light ? 1 : 0, outlineAccent ? 1 : 0
+        });
+    }
+
     private static Theme build(int palette, int accentIndex) {
         int bg, key, keyPressed, special, specialPressed, border, text, muted;
         int strip, themeAccent, green, amber, red;

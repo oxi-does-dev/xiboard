@@ -1,6 +1,8 @@
 package ru.oxi.xiboard;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -23,6 +25,7 @@ public class LanguagesActivity extends Activity {
 
     private static final int REQUEST_IMPORT = 41;
     private static final int REQUEST_EXPORT = 42;
+    private static final int REQUEST_HELIBOARD = 43;
 
     private Theme theme;
     private LayoutStore store;
@@ -34,7 +37,7 @@ public class LanguagesActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        theme = Theme.of(Prefs.theme(this), Prefs.accent(this));
+        theme = Prefs.uiTheme(this);
         store = new LayoutStore(this);
         store.load();
         remember();
@@ -107,8 +110,11 @@ public class LanguagesActivity extends Activity {
 
     private View intro() {
         TextView note = Ui.text(this,
-                "Раскладки входят в APK. Сеть не используется. "
-                        + "Пользовательскую раскладку можно импортировать из JSON.",
+                "Раскладки входят в APK. Сеть не используется. Любую "
+                        + "встроенную раскладку можно изменить: при сохранении "
+                        + "появится ваша копия со всеми страницами. Свою раскладку "
+                        + "можно импортировать из JSON, а настройки и раскладки "
+                        + "HeliBoard — из его ZIP-бэкапа.",
                 12, theme.muted, false);
         note.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 6));
         note.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -118,7 +124,6 @@ public class LanguagesActivity extends Activity {
     private View enabledCard() {
         LinearLayout card = Ui.card(this, theme);
         card.addView(Ui.sectionTitle(this, "Включённые", theme));
-
         final List<String> ids = Prefs.enabledLangs(this);
         String current = Prefs.activeLang(this);
         for (final String id : ids) {
@@ -144,8 +149,20 @@ public class LanguagesActivity extends Activity {
             row.addView(texts, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+            TextView edit = Ui.pill(this, "Изменить", theme, false);
+            edit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    editLayout(id);
+                }
+            });
+            row.addView(edit);
+
             if (ids.size() > 1) {
                 TextView remove = Ui.pill(this, "Убрать", theme, false);
+                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                gap.leftMargin = Ui.dp(this, 5);
                 remove.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         Prefs.disableLang(LanguagesActivity.this, id);
@@ -156,7 +173,7 @@ public class LanguagesActivity extends Activity {
                         rebuild();
                     }
                 });
-                row.addView(remove);
+                row.addView(remove, gap);
             }
             card.addView(row);
         }
@@ -260,7 +277,21 @@ public class LanguagesActivity extends Activity {
         buttons.addView(importJson, gap);
         card.addView(buttons);
 
-        TextView note = Ui.text(this, "Файл раскладки: JSON.",
+        LinearLayout heliRow = Ui.row(this);
+        heliRow.setPadding(0, Ui.dp(this, 8), 0, 0);
+        TextView importHeli = Ui.pill(this, "Импорт HeliBoard", theme, false);
+        importHeli.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                pickHeliBoard();
+            }
+        });
+        heliRow.addView(importHeli);
+        card.addView(heliRow);
+
+        TextView note = Ui.text(this,
+                "Файл: ZIP из HeliBoard → Настройки → Дополнительно → "
+                        + "Резервная копия. Переносятся настройки, языки "
+                        + "и свои раскладки.",
                 12, theme.muted, false);
         note.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(note);
@@ -285,7 +316,19 @@ public class LanguagesActivity extends Activity {
             row.addView(name, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+            TextView edit = Ui.pill(this, "Изменить", theme, false);
+            edit.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    editLayout(id);
+                }
+            });
+            row.addView(edit);
+
             TextView add = Ui.pill(this, "Добавить", theme, false);
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap.leftMargin = Ui.dp(this, 5);
             add.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Prefs.enableLang(LanguagesActivity.this, id);
@@ -293,7 +336,7 @@ public class LanguagesActivity extends Activity {
                     rebuild();
                 }
             });
-            row.addView(add);
+            row.addView(add, gap);
             card.addView(row);
         }
         if (count == 0) {
@@ -305,6 +348,39 @@ public class LanguagesActivity extends Activity {
         return card;
     }
 
+    /** Открыть свою раскладку или создать копию встроенной для правки. */
+    private void editLayout(final String id) {
+        KeyboardLayout.Custom custom = KeyboardLayout.custom(id);
+        Intent editor = new Intent(this, LayoutEditorActivity.class);
+        if (custom != null) {
+            editor.putExtra("id", custom.id);
+            startActivity(editor);
+            return;
+        }
+
+        final String base = id;
+        final String copyName = KeyboardLayout.name(id) + " (моя)";
+        new AlertDialog.Builder(this)
+                .setTitle("Изменить «" + KeyboardLayout.name(id) + "»?")
+                .setMessage("Будет создана ваша копия со всеми четырьмя "
+                        + "страницами: буквы, 123, #+= и эмодзи. Встроенная "
+                        + "раскладка останется в списке, а копию можно менять "
+                        + "как угодно. Подсказки и автозамена сохранятся, если "
+                        + "у оригинала есть словарь.")
+                .setPositiveButton("Создать копию",
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int which) {
+                                Intent i = new Intent(LanguagesActivity.this,
+                                        LayoutEditorActivity.class);
+                                i.putExtra("seedLang", base);
+                                i.putExtra("seedName", copyName);
+                                startActivity(i);
+                            }
+                        })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void pickImport() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -313,6 +389,51 @@ public class LanguagesActivity extends Activity {
             startActivityForResult(i, REQUEST_IMPORT);
         } catch (Exception e) {
             Ui.toast(this, "нет приложения для выбора файла");
+        }
+    }
+
+    private void pickHeliBoard() {
+        new AlertDialog.Builder(this)
+                .setTitle("Перенос из HeliBoard")
+                .setMessage("1. В HeliBoard откройте Настройки → Дополнительно → "
+                        + "Резервная копия и создайте ZIP.\n"
+                        + "2. Вернитесь сюда и выберите этот ZIP.\n\n"
+                        + "Переносятся настройки, языки и свои раскладки. "
+                        + "Выученные слова HeliBoard хранит в двоичном словаре, "
+                        + "поэтому они не переносятся.")
+                .setPositiveButton("Выбрать ZIP", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        chooseHeliBackup();
+                    }
+                })
+                .setNeutralButton("Открыть HeliBoard", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        openHeliBoard();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void chooseHeliBackup() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQUEST_HELIBOARD);
+        } catch (Exception e) {
+            Ui.toast(this, "нет приложения для выбора файла");
+        }
+    }
+
+    private void openHeliBoard() {
+        Intent i = new Intent();
+        i.setClassName("helium314.keyboard",
+                "helium314.keyboard.settings.SettingsActivity");
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Ui.toast(this, "HeliBoard не установлен");
         }
     }
 
@@ -343,7 +464,29 @@ public class LanguagesActivity extends Activity {
             importFile(uri);
         } else if (request == REQUEST_EXPORT) {
             writeFile(uri, exportText);
+        } else if (request == REQUEST_HELIBOARD) {
+            importHeliBoard(uri);
         }
+    }
+
+    private void importHeliBoard(final Uri uri) {
+        Ui.toast(this, "читаю резервную копию HeliBoard…");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final HeliBoardImport.Result result =
+                        HeliBoardImport.importBackup(
+                                LanguagesActivity.this, uri);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing()) return;
+                        result.apply(LanguagesActivity.this, store);
+                        store.load();
+                        rebuild();
+                        Ui.toast(LanguagesActivity.this, result.summary());
+                    }
+                });
+            }
+        }, "heli-import").start();
     }
 
     private void importFile(Uri uri) {

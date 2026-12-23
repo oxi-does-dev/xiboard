@@ -15,6 +15,7 @@ final class KeyboardLayout {
     static final int PAGE_LETTERS = 0;
     static final int PAGE_SYMBOLS = 1;
     static final int PAGE_EMOJI = 2;
+    static final int PAGE_SYMBOLS2 = 3;
 
     static final int A_CHAR = 1;
     static final int A_SHIFT = 2;
@@ -25,6 +26,8 @@ final class KeyboardLayout {
     static final int A_SYMBOLS = 7;
     static final int A_ABC = 8;
     static final int A_EMOJI = 9;
+    static final int A_SYMBOLS2 = 10;
+    static final int A_SYMBOLS1 = 11;
 
     static final int ICON_NONE = 0;
     static final int ICON_EMOJI = 1;
@@ -39,6 +42,16 @@ final class KeyboardLayout {
         final int icon;
         /** Ширина в dp для клавиш, которые не должны меняться между страницами. */
         final float fixed;
+        /** Необязательный цвет фона (0 — из темы). */
+        final int fillColor;
+        /** Необязательный цвет текста (0 — из темы). */
+        final int textColor;
+        /** Необязательный размер текста в процентах (0 — общий). */
+        final int textSize;
+        /** Все варианты долгого нажатия. null/пусто — вариантов нет. */
+        final String[] alts;
+        /** Надписи вариантов долгого нажатия (обычно совпадают с alts). */
+        final String[] altLabels;
 
         Key(int action, String label, String output,
             float weight, String longLabel, String longOutput, int icon) {
@@ -48,6 +61,27 @@ final class KeyboardLayout {
         Key(int action, String label, String output,
             float weight, String longLabel, String longOutput, int icon,
             float fixedDp) {
+            this(action, label, output, weight, longLabel, longOutput, icon,
+                    fixedDp, 0, 0, 0);
+        }
+
+        Key(int action, String label, String output,
+            float weight, String longLabel, String longOutput, int icon,
+            float fixedDp, int fillColor, int textColor, int textSize) {
+            this(action, label, output, weight, longLabel, longOutput, icon,
+                    fixedDp, fillColor, textColor, textSize,
+                    longLabel == null || longLabel.isEmpty()
+                            ? (longOutput == null || longOutput.isEmpty()
+                                    ? new String[0] : new String[]{longOutput})
+                            : new String[]{longLabel},
+                    longOutput == null || longOutput.isEmpty()
+                            ? new String[0] : new String[]{longOutput});
+        }
+
+        Key(int action, String label, String output,
+            float weight, String longLabel, String longOutput, int icon,
+            float fixedDp, int fillColor, int textColor, int textSize,
+            String[] altLabels, String[] altOutputs) {
             this.action = action;
             this.label = label == null ? "" : label;
             this.output = output == null ? "" : output;
@@ -56,6 +90,11 @@ final class KeyboardLayout {
             this.longOutput = longOutput;
             this.icon = icon;
             this.fixed = Math.max(0f, fixedDp);
+            this.fillColor = fillColor;
+            this.textColor = textColor;
+            this.textSize = textSize;
+            this.alts = altOutputs == null ? new String[0] : altOutputs.clone();
+            this.altLabels = altLabels == null ? new String[0] : altLabels.clone();
         }
     }
 
@@ -89,12 +128,55 @@ final class KeyboardLayout {
         final String name;
         final boolean shift;
         final List<List<Key>> rows;
+        /** Свои страницы: 1 — символы, 2 — эмодзи, 3 — #+=. */
+        final Map<Integer, List<List<Key>>> pages;
+        /**
+         * true — старые/импортированные раскладки, которым можно дописать
+         * управляющие клавиши и нижний ряд. false — раскладка из редактора:
+         * ровно те ряды и клавиши, которые сохранил пользователь.
+         */
+        final boolean autoFill;
+        /**
+         * Встроенный язык, чей словарь использовать для подсказок и
+         * автозамены. null — раскладка без словаря. Благодаря этому копия
+         * встроенной раскладки не теряет подсказки.
+         */
+        final String dict;
 
         Custom(String id, String name, boolean shift, List<List<Key>> rows) {
+            this(id, name, shift, rows, null, true, null);
+        }
+
+        Custom(String id, String name, boolean shift, List<List<Key>> rows,
+               Map<Integer, List<List<Key>>> pages) {
+            this(id, name, shift, rows, pages, true, null);
+        }
+
+        Custom(String id, String name, boolean shift, List<List<Key>> rows,
+               Map<Integer, List<List<Key>>> pages, boolean autoFill) {
+            this(id, name, shift, rows, pages, autoFill, null);
+        }
+
+        Custom(String id, String name, boolean shift, List<List<Key>> rows,
+               Map<Integer, List<List<Key>>> pages, boolean autoFill, String dict) {
             this.id = id;
             this.name = name;
             this.shift = shift;
             this.rows = rows == null ? new ArrayList<List<Key>>() : rows;
+            this.pages = new LinkedHashMap<>();
+            if (pages != null) {
+                for (Map.Entry<Integer, List<List<Key>>> e : pages.entrySet()) {
+                    if (e.getKey() == null || e.getKey() == PAGE_LETTERS) continue;
+                    if (e.getValue() == null || e.getValue().isEmpty()) continue;
+                    this.pages.put(e.getKey(), e.getValue());
+                }
+            }
+            this.autoFill = autoFill;
+            this.dict = dict == null || dict.trim().isEmpty() ? null : dict.trim();
+        }
+
+        List<List<Key>> page(int page) {
+            return pages.get(page);
         }
     }
 
@@ -109,7 +191,14 @@ final class KeyboardLayout {
             "\uD83D\uDE4C", "\uD83E\uDD1D", "\uD83D\uDC40", "\uD83D\uDC80",
             "\uD83E\uDD16", "\uD83D\uDE80", "\u2615", "\uD83C\uDF55",
             "\uD83C\uDF19", "\u2B50", "\u2705", "\u274C",
-            "\uD83D\uDC99", "\uD83E\uDD0D", "\uD83D\uDE34", "\uD83E\uDD73"
+            "\uD83D\uDC99", "\uD83E\uDD0D", "\uD83D\uDE34", "\uD83E\uDD73",
+            "\uD83D\uDE0A", "\uD83D\uDE18", "\uD83D\uDE1C", "\uD83E\uDD17",
+            "\uD83E\uDD29", "\uD83D\uDE07", "\uD83C\uDF08", "\uD83C\uDF40",
+            "\uD83C\uDF81", "\uD83C\uDFC6", "\u26A1", "\uD83D\uDCA1",
+            "\uD83C\uDFB5", "\uD83C\uDF4E", "\uD83D\uDC31", "\uD83C\uDF3B",
+            "\uD83D\uDC36", "\uD83D\uDC3C", "\uD83E\uDD8A", "\uD83D\uDC38",
+            "\uD83C\uDF38", "\uD83C\uDF1F", "\uD83C\uDF88", "\uD83C\uDFB8",
+            "\u26BD", "\uD83C\uDFC0", "\uD83C\uDF69", "\uD83C\uDF53"
     };
 
     static {
@@ -118,7 +207,7 @@ final class KeyboardLayout {
                 lp("е", "ё")));
 
         // Раскладка из HeliBoard: русская студенческая (31 буква, без ё и ъ).
-        add(new Lang("ru_student", "Русский (Студенческая)", "ru_RU", "РУС",
+        add(new Lang("ru_student", "Русский (студенческая)", "ru_RU", "РУС",
                 true, true,
                 new String[]{"яшертыуиопэ", "асдфгчйклжщ", "зхцвбнмью"},
                 lp("е", "ё", "ь", "ъ")));
@@ -127,8 +216,8 @@ final class KeyboardLayout {
                 new String[]{"qwertyuiop", "asdfghjkl", "zxcvbnm"},
                 lp()));
 
-        // Английский вариант с геометрией ЙЦУКЕН: 12 / 11 / 10 клавиш.
-        add(new Lang("en_ycuken", "English (YCUKEN layout)", "en_US", "YC",
+        // Английский вариант с широкой геометрией: 12 / 11 / 10 клавиш.
+        add(new Lang("en_ycuken", "English (12/11/10)", "en_US", "EN+",
                 true, true,
                 new String[]{"qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"},
                 lp()));
@@ -393,12 +482,37 @@ final class KeyboardLayout {
     }
 
     static boolean hasDictionary(String id) {
+        Custom c = custom(id);
+        if (c != null) {
+            Lang l = c.dict == null ? null : LANGS.get(c.dict);
+            return l != null && l.dictionary;
+        }
         Lang l = LANGS.get(id);
         return l != null && l.dictionary;
     }
 
+    /** Встроенный язык словаря для подсказок и автозамены. */
+    static String dictionaryLang(String id) {
+        Custom c = custom(id);
+        if (c != null && c.dict != null) return c.dict;
+        return id;
+    }
+
+    /** Есть ли у раскладки заглавные буквы. */
+    static boolean shift(String id) {
+        Custom c = custom(id);
+        if (c != null) return c.shift;
+        Lang l = LANGS.get(id);
+        return l == null || l.shift;
+    }
+
     /** Локаль для распознавания речи: ru_RU, en_US, el_GR и т. п. */
     static String locale(String id) {
+        Custom c = custom(id);
+        if (c != null && c.dict != null) {
+            Lang dictLang = LANGS.get(c.dict);
+            if (dictLang != null) return dictLang.locale;
+        }
         Lang l = LANGS.get(id);
         return l == null ? Locale.getDefault().toString() : l.locale;
     }
@@ -427,15 +541,75 @@ final class KeyboardLayout {
 
     static List<List<Key>> rows(String lang, int page, boolean shift,
                                 boolean numberRow, String enterLabel) {
-        if (page == PAGE_SYMBOLS) return symbols(shortName(lang), enterLabel);
-        if (page == PAGE_EMOJI) return emoji(shortName(lang), enterLabel);
+        return rows(lang, page, shift, numberRow, enterLabel, null);
+    }
 
+    static List<List<Key>> rows(String lang, int page, boolean shift,
+                                boolean numberRow, String enterLabel,
+                                List<String> emojiRecent) {
         Custom custom = custom(lang);
+        if (custom != null && page != PAGE_LETTERS) {
+            List<List<Key>> own = custom.page(page);
+            if (own != null && !own.isEmpty()) {
+                return customPageRows(custom, page, own, shift, numberRow, enterLabel);
+            }
+        }
+
+        int content = contentRows(lang, numberRow);
+        if (page == PAGE_SYMBOLS) {
+            return symbols(content, shortName(lang), enterLabel);
+        }
+        if (page == PAGE_SYMBOLS2) {
+            return symbols2(content, shortName(lang), enterLabel);
+        }
+        if (page == PAGE_EMOJI) {
+            return emoji(content, shortName(lang), enterLabel, emojiRecent);
+        }
+
         if (custom != null) return customRows(custom, shift, numberRow, enterLabel);
 
         Lang l = LANGS.get(lang);
         if (l == null) l = LANGS.get("ru");
         return letters(l, shift, numberRow, enterLabel);
+    }
+
+    /** Сколько рядов занимает содержимое страницы, без нижнего ряда. */
+    private static int contentRows(String lang, boolean numberRow) {
+        int n;
+        Custom c = custom(lang);
+        if (c != null) {
+            n = c.rows.size();
+            // Если в своей раскладке уже есть пробел, Enter и backspace,
+            // её последний ряд и есть нижний. Иначе xiboard добавляет
+            // стандартный нижний ряд, и он не считается содержимым.
+            // У раскладки из редактора все страницы уже заданы явно,
+            // поэтому для встроенной страницы оставляем место под её
+            // собственный нижний ряд.
+            if (!c.autoFill || usesOwnBottom(c)) n--;
+        } else {
+            Lang l = LANGS.get(lang);
+            if (l == null) l = LANGS.get("ru");
+            n = l.rows.length;
+        }
+        if (numberRow) n++;
+        return Math.max(1, n);
+    }
+
+    private static boolean hasControls(Custom custom) {
+        boolean space = false, enter = false, backspace = false;
+        for (List<Key> row : custom.rows) {
+            for (Key key : row) {
+                if (key.action == A_SPACE) space = true;
+                else if (key.action == A_ENTER) enter = true;
+                else if (key.action == A_BACKSPACE) backspace = true;
+            }
+        }
+        return space && enter && backspace;
+    }
+
+    /** Своя раскладка сама заканчивается нижним рядом, без добавки. */
+    private static boolean usesOwnBottom(Custom custom) {
+        return custom.rows.size() > 1 && hasControls(custom);
     }
 
     private static List<List<Key>> letters(Lang lang, boolean shift,
@@ -451,6 +625,12 @@ final class KeyboardLayout {
                         ICON_NONE, 48f));
             }
             row.addAll(letterRow(lang, lang.rows[r], shift));
+            if (last) {
+                // Как в 1.3 и в Gboard: backspace в конце буквенного ряда,
+                // справа под большим пальцем. На символах и эмодзи он стоит
+                // в том же месте — в конце последнего ряда содержимого.
+                row.add(backspace());
+            }
             rows.add(row);
         }
 
@@ -477,9 +657,9 @@ final class KeyboardLayout {
     }
 
     /**
-     * Нижний ряд одинаков на всех страницах. Клавиши управления получают
-     * фиксированную ширину, поэтому backspace и Enter не переезжают при
-     * переключении букв, символов и эмодзи.
+     * Нижний ряд одинаков на всех страницах: переключатель страницы, язык,
+     * запятая, пробел, точка и Enter. Backspace сюда не входит — он всегда
+     * стоит в конце последнего ряда содержимого и поэтому не двигается.
      */
     private static List<Key> bottomRow(int page, String langShort,
                                        String enterLabel) {
@@ -495,22 +675,29 @@ final class KeyboardLayout {
         row.add(new Key(A_SPACE, "\u043F\u0440\u043E\u0431\u0435\u043B", " ",
                 4.0f, null, null, ICON_NONE));
         row.add(ch(".", 0.8f));
-        if (page == PAGE_EMOJI) {
-            row.add(new Key(A_SYMBOLS, "123", "", 0.9f, null, null, ICON_NONE));
-        } else {
-            row.add(new Key(A_EMOJI, "", "", 0.9f, null, null, ICON_EMOJI));
-        }
-        row.add(new Key(A_BACKSPACE, "\u2190", "", 1.0f, null, null,
-                ICON_NONE, 48f));
         row.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
                 1.0f, null, null, ICON_NONE, 48f));
         return row;
     }
 
+    private static Key backspace() {
+        return new Key(A_BACKSPACE, "\u2190", "", 1.4f, null, null,
+                ICON_NONE, 48f);
+    }
+
+    /**
+     * Backspace для сетки из десяти мест: ширина задаётся весом, а не
+     * фиксированными dp. Так ряд не меняет масштаб остальных клавиш.
+     */
+    private static Key symbolBackspace(float weight) {
+        return new Key(A_BACKSPACE, "\u2190", "", weight, null, null,
+                ICON_NONE);
+    }
+
     private static List<List<Key>> customRows(Custom custom, boolean shift,
                                                boolean numberRow, String enterLabel) {
         List<List<Key>> rows = new ArrayList<>();
-        if (numberRow) rows.add(digits(shift));
+        if (numberRow && custom.autoFill) rows.add(digits(shift));
 
         for (List<Key> source : custom.rows) {
             List<Key> row = new ArrayList<>();
@@ -518,13 +705,12 @@ final class KeyboardLayout {
             rows.add(row);
         }
 
-        boolean space = false, enter = false, backspace = false, shiftKey = false;
+        if (!custom.autoFill) return rows;
+
+        boolean shiftKey = false;
         for (List<Key> row : rows) {
             for (Key key : row) {
-                if (key.action == A_SPACE) space = true;
-                else if (key.action == A_ENTER) enter = true;
-                else if (key.action == A_BACKSPACE) backspace = true;
-                else if (key.action == A_SHIFT) shiftKey = true;
+                if (key.action == A_SHIFT) shiftKey = true;
             }
         }
         if (custom.shift && !shiftKey && !rows.isEmpty()) {
@@ -532,26 +718,71 @@ final class KeyboardLayout {
                     new Key(A_SHIFT, "\u2191", "", 1.4f, null, null,
                             ICON_NONE, 48f));
         }
-        if (!space || !enter || !backspace) {
-            List<Key> controls = new ArrayList<>();
-            controls.add(new Key(A_SYMBOLS, "123", "", 1.2f, null, null, ICON_NONE));
-            controls.add(new Key(A_LANG, shortName(custom.id), "", 1.2f,
-                    null, null, ICON_NONE));
-            if (!space) {
-                controls.add(new Key(A_SPACE, "пробел", " ", 4.2f,
-                        null, null, ICON_NONE));
+        if (!usesOwnBottom(custom)) {
+            if (!hasAction(custom, A_BACKSPACE) && !rows.isEmpty()) {
+                rows.get(rows.size() - 1).add(backspace());
             }
-            if (!backspace) {
-                controls.add(new Key(A_BACKSPACE, "\u2190", "", 1.0f,
-                        null, null, ICON_NONE, 48f));
-            }
-            if (!enter) {
-                controls.add(new Key(A_ENTER, label(enterLabel, "\u2192"), "",
-                        1.0f, null, null, ICON_NONE, 48f));
-            }
-            rows.add(controls);
+            rows.add(bottomRow(PAGE_LETTERS, shortName(custom.id), enterLabel));
         }
         return rows;
+    }
+
+    /** Страница, сохранённая пользователем: без автоматических добавок. */
+    private static List<List<Key>> customPageRows(Custom custom, int page,
+                                                   List<List<Key>> source,
+                                                   boolean shift, boolean numberRow,
+                                                   String enterLabel) {
+        List<List<Key>> rows = new ArrayList<>();
+        if (custom.autoFill && numberRow) rows.add(digits(shift));
+        for (List<Key> sourceRow : source) {
+            List<Key> row = new ArrayList<>();
+            for (Key key : sourceRow) row.add(shift ? shifted(key) : key);
+            rows.add(row);
+        }
+        if (!custom.autoFill) return rows;
+
+        if (!hasActionRows(rows, A_BACKSPACE) && !rows.isEmpty()) {
+            rows.get(rows.size() - 1).add(backspace());
+        }
+        if (!hasActionRows(rows, A_SPACE) || !hasActionRows(rows, A_ENTER)) {
+            rows.add(bottomRow(page, shortName(custom.id), enterLabel));
+        }
+        return rows;
+    }
+
+    private static boolean hasAction(Custom custom, int action) {
+        for (List<Key> row : custom.rows) {
+            for (Key key : row) {
+                if (key.action == action) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasActionRows(List<List<Key>> rows, int action) {
+        for (List<Key> row : rows) {
+            for (Key key : row) {
+                if (key.action == action) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Страница по умолчанию с заданным общим числом рядов, включая нижний.
+     * Нужна редактору: каждая страница создаётся сразу такой же высоты.
+     */
+    static List<List<Key>> defaultPage(int page, int totalRows,
+                                       String langShort, String enterLabel,
+                                       List<String> emojiRecent) {
+        int content = Math.max(1, totalRows - 1);
+        if (page == PAGE_SYMBOLS) return symbols(content, langShort, enterLabel);
+        if (page == PAGE_SYMBOLS2) return symbols2(content, langShort, enterLabel);
+        if (page == PAGE_EMOJI) {
+            return emoji(content, langShort, enterLabel, emojiRecent);
+        }
+        Lang l = LANGS.get("ru");
+        return letters(l, false, false, enterLabel);
     }
 
     private static Key shifted(Key key) {
@@ -562,8 +793,22 @@ final class KeyboardLayout {
                 ? null : key.longLabel.toUpperCase(Locale.ROOT);
         String longOutput = key.longOutput == null
                 ? null : key.longOutput.toUpperCase(Locale.ROOT);
+        String[] altLabels = upper(key.altLabels);
+        String[] alts = upper(key.alts);
         return new Key(key.action, label, output, key.weight,
-                longLabel, longOutput, key.icon, key.fixed);
+                longLabel, longOutput, key.icon, key.fixed,
+                key.fillColor, key.textColor, key.textSize,
+                altLabels, alts);
+    }
+
+    private static String[] upper(String[] values) {
+        if (values == null) return new String[0];
+        String[] out = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            out[i] = values[i] == null
+                    ? null : values[i].toUpperCase(Locale.ROOT);
+        }
+        return out;
     }
 
     private static List<Key> digits(boolean shift) {
@@ -576,24 +821,58 @@ final class KeyboardLayout {
         return row;
     }
 
-    private static List<List<Key>> symbols(String langShort, String enterLabel) {
+    /**
+     * Первая страница символов — как в HeliBoard/Gboard: цифры, верхний ряд
+     * знаков (в долгом нажатии цифр или отдельным рядом, если есть место),
+     * общий ряд @ # … и последний ряд с эмодзи, #+= и backspace.
+     */
+    private static List<List<Key>> symbols(int contentRows, String langShort,
+                                           String enterLabel) {
         List<List<Key>> rows = new ArrayList<>();
+        if (contentRows <= 1) {
+            rows.add(symbolLastRow());
+            rows.add(bottomRow(PAGE_SYMBOLS, langShort, enterLabel));
+            return rows;
+        }
 
-        // Раскладка символов HeliBoard: цифры, затем два ряда знаков.
-        // Верхний ряд символов HeliBoard уходит в долгие нажатия цифр.
-        rows.add(symbolDigits());
-        rows.add(symRow(
-                new String[]{"@", "#", "\u20BD", "_", "&", "-", "+",
-                        "(", ")", "/"},
-                new String[]{"\u00A9", "\u2116", "\u20AC", "%",
-                        "\u00A7", "\u2014", "\u00B1", "\u00AB",
-                        "\u00BB", "\u00F7"}));
-        rows.add(symRow(
-                new String[]{"*", "\"", "'", ":", ";", "!", "?"},
-                new String[]{"\u00D7", "\u201C", "\u2019", "\u2026",
-                        "\u00B7", "\u00A1", "\u00BF"}));
+        if (contentRows >= 2) {
+            rows.add(contentRows >= 4 ? plainDigits() : symbolDigits());
+        }
+        if (contentRows >= 4) rows.add(symbolTopRow());
+        if (contentRows >= 3) rows.add(symbolSecondRow());
 
+        int core = contentRows >= 4 ? 4 : Math.min(contentRows, 3);
+        for (int i = 0; i < contentRows - core; i++) {
+            rows.add(extraSymbolRow(i));
+        }
+        rows.add(symbolLastRow());
         rows.add(bottomRow(PAGE_SYMBOLS, langShort, enterLabel));
+        return rows;
+    }
+
+    /**
+     * Вторая страница символов — как страница =\&lt; в Gboard: математика,
+     * валюты, типографика, скобки и стрелки. Эмодзи живёт в ряду содержимого,
+     * а не в нижнем ряду; 123 и backspace всегда в последнем ряду.
+     */
+    private static List<List<Key>> symbols2(int contentRows, String langShort,
+                                            String enterLabel) {
+        List<List<Key>> rows = new ArrayList<>();
+        if (contentRows <= 2) {
+            rows.add(contentRows >= 2 ? symbolTopRow2() : symbolShortRow2());
+            if (contentRows >= 2) rows.add(symbolShortRow2());
+            rows.add(bottomRow(PAGE_SYMBOLS2, langShort, enterLabel));
+            return rows;
+        }
+
+        rows.add(symbolTopRow2());
+        rows.add(symbolSecondRow2());
+        if (contentRows >= 4) rows.add(symbolThirdRow2());
+        for (int i = 0; i < contentRows - 4; i++) {
+            rows.add(extraSymbolRow(i + 1));
+        }
+        rows.add(contentRows >= 4 ? symbolLastRow2() : symbolShortRow2());
+        rows.add(bottomRow(PAGE_SYMBOLS2, langShort, enterLabel));
         return rows;
     }
 
@@ -609,23 +888,221 @@ final class KeyboardLayout {
         return row;
     }
 
-    private static List<Key> symRow(String[] labels, String[] alt) {
+    /** Цифры отдельного числового ряда: дроби и степени, как в HeliBoard. */
+    private static List<Key> plainDigits() {
+        String[][] alt = {
+                {"¹", "½", "⅓", "¼", "⅛"},
+                {"²", "⅔"},
+                {"³", "¾", "⅜"},
+                {"⁴"},
+                {"⁵", "⅝"},
+                {"⁶"},
+                {"⁷", "⅞"},
+                {"⁸"},
+                {"⁹"},
+                {"⁰", "ⁿ", "∅"}
+        };
         List<Key> row = new ArrayList<>();
-        for (int i = 0; i < labels.length; i++) {
-            String a = i < alt.length ? alt[i] : null;
-            row.add(new Key(A_CHAR, labels[i], labels[i], 1f, a, a, ICON_NONE));
+        for (int i = 0; i < 10; i++) {
+            String d = String.valueOf((i + 1) % 10);
+            String first = alt[i][0];
+            row.add(new Key(A_CHAR, d, d, 1f, first, first, ICON_NONE,
+                    0f, 0, 0, 0, alt[i], alt[i]));
         }
         return row;
     }
 
-    private static List<List<Key>> emoji(String langShort, String enterLabel) {
+    /** Верхний ряд symbols.txt: виден, когда на странице есть место. */
+    private static List<Key> symbolTopRow() {
+        return keyRow(
+                sym("%", "‰"),
+                sym("\\", "|"),
+                sym("|", "\\"),
+                sym("=", "≠", "≈", "∞"),
+                sym("[", "{"),
+                sym("]", "}"),
+                sym("<", "‹", "≤", "«"),
+                sym(">", "›", "≥", "»"),
+                sym("{", "["),
+                sym("}", "]"));
+    }
+
+    /** Второй ряд symbols.txt: @ # валюта _ & - + ( ) / . */
+    private static List<Key> symbolSecondRow() {
+        return keyRow(
+                sym("@", "©"),
+                sym("#", "№"),
+                sym("₽", "€", "$", "£", "¥", "₱", "¢"),
+                sym("_", "%", "‰"),
+                sym("&", "§"),
+                sym("-", "–", "⁻", "—", "·"),
+                sym("+", "±", "⁺"),
+                sym("(", "⁽", "<", "{", "["),
+                sym(")", "⁾", ">", "}", "]"),
+                sym("/"));
+    }
+
+    /**
+     * Последний ряд первой страницы: 8 знаков + #+= + backspace.
+     * Backspace занимает два места из десяти, поэтому все знаки стоят
+     * в тех же колонках, что и в рядах выше, а сам он не «прыгает».
+     */
+    private static List<Key> symbolLastRow() {
+        List<Key> row = new ArrayList<>();
+        row.add(new Key(A_SYMBOLS2, "#+=", "", 1.0f,
+                null, null, ICON_NONE));
+        row.add(sym("*", "†", "‡", "★"));
+        row.add(sym("\"", "„", "“", "”", "«", "»"));
+        row.add(sym("'", "‚", "‘", "’", "‹", "›"));
+        row.add(sym(":", "…"));
+        row.add(sym(";", "·"));
+        row.add(sym("!", "¡"));
+        row.add(sym("?", "¿"));
+        row.add(symbolBackspace(2.0f));
+        return row;
+    }
+
+    /** Первый ряд страницы =\&lt;: тильда, обратный слэш, точка и математика. */
+    private static List<Key> symbolTopRow2() {
+        return keyRow(
+                sym("~", "`"),
+                sym("`", "~"),
+                sym("|", "\\", "¦"),
+                sym("•", "♪", "♥", "♠", "♦", "♣"),
+                sym("√"),
+                sym("π", "Π"),
+                sym("÷"),
+                sym("×"),
+                sym("¶", "§"),
+                sym("∆", "Δ"));
+    }
+
+    /** Второй ряд страницы =\&lt;: валюты, степень и математика. */
+    private static List<Key> symbolSecondRow2() {
+        return keyRow(
+                sym("$", "£", "¢", "€", "¥", "₱", "₽"),
+                sym("€", "£", "¥", "$", "¢", "₱", "₽"),
+                sym("£", "€", "¥", "$", "¢", "₱", "₽"),
+                sym("¥", "₩", "$", "€", "£", "₽"),
+                sym("^", "↑", "↓", "←", "→"),
+                sym("°", "′", "″"),
+                sym("=", "≠", "⁼", "≈", "∞"),
+                sym("≠", "=", "⁼", "≈", "∞"),
+                sym("{", "["),
+                sym("}", "]"));
+    }
+
+    /** Третий ряд страницы =\&lt;: типографика и скобки. */
+    private static List<Key> symbolThirdRow2() {
+        return keyRow(
+                sym("©", "℗"),
+                sym("®", "℠"),
+                sym("™", "✓"),
+                sym("%", "℅", "‰"),
+                sym("\\", "|"),
+                sym("[", "{"),
+                sym("]", "}"),
+                sym("<", "‹", "≤", "«"),
+                sym(">", "›", "≥", "»"),
+                sym("&", "§"));
+    }
+
+    /**
+     * Короткий последний ряд: 123, типографика, скобки и backspace.
+     * 123 стоит первым, как #+= на первой странице, — переключатель
+     * страниц не перескакивает с края на край.
+     */
+    private static List<Key> symbolShortRow2() {
+        return keyRow(
+                new Key(A_SYMBOLS1, "123", "", 1.0f,
+                        null, null, ICON_NONE),
+                sym("©", "℗"),
+                sym("®", "℠"),
+                sym("™", "✓"),
+                sym("%", "℅", "‰"),
+                sym("[", "{"),
+                sym("]", "}"),
+                sym("<", "‹", "≤", "«"),
+                sym(">", "›", "≥", "»"),
+                symbolBackspace(1.0f));
+    }
+
+    /** Последний ряд страницы =\&lt;: 123, стрелки, сравнения и backspace. */
+    private static List<Key> symbolLastRow2() {
+        return keyRow(
+                new Key(A_SYMBOLS1, "123", "", 1.0f,
+                        null, null, ICON_NONE),
+                sym("↑", "⇧", "⇑"),
+                sym("↓", "⇩"),
+                sym("←", "⇐"),
+                sym("→", "⇒"),
+                sym("‹", "≤", "«", "<"),
+                sym("›", "≥", "»", ">"),
+                sym("≤", "<", "‹"),
+                sym("≥", ">", "›"),
+                symbolBackspace(1.0f));
+    }
+
+    private static List<Key> keyRow(Key... keys) {
+        List<Key> row = new ArrayList<>();
+        for (Key key : keys) row.add(key);
+        return row;
+    }
+
+    /** Клавиша со всеми вариантами долгого нажатия. */
+    private static Key sym(String label, String... alts) {
+        String[] labels = alts == null ? new String[0] : alts;
+        String first = labels.length == 0 ? null : labels[0];
+        return new Key(A_CHAR, label, label, 1f, first, first, ICON_NONE,
+                0f, 0, 0, 0, labels, labels);
+    }
+
+    private static List<Key> symRow(String[] labels) {
+        List<Key> row = new ArrayList<>();
+        for (String label : labels) {
+            row.add(new Key(A_CHAR, label, label, 1f, null, null, ICON_NONE));
+        }
+        return row;
+    }
+
+    private static List<Key> extraSymbolRow(int index) {
+        int i = Math.floorMod(index, EXTRA_SYMBOL_ROWS.length);
+        return symRow(EXTRA_SYMBOL_ROWS[i]);
+    }
+
+    private static final String[][] EXTRA_SYMBOL_ROWS = {
+            {"↑", "↓", "←", "→", "‹", "›", "≤", "≥", "«", "»"},
+            {"–", "—", "·", "±", "⁺", "⁻", "⁽", "⁾", "℅", "‰"},
+            {"¢", "₱", "₩", "₪", "₫", "₴", "₦", "₡", "₭", "₲"},
+            {"′", "″", "§", "℗", "℠", "№", "☆", "★", "○", "●"},
+            {"≠", "≈", "∞", "⁼", "≡", "∆", "Δ", "π", "Π", "√"},
+            {"♥", "♠", "♦", "♣", "♪", "♫", "¶", "©", "®", "™"}
+    };
+
+    private static List<List<Key>> emoji(int contentRows, String langShort,
+                                         String enterLabel, List<String> recent) {
         List<List<Key>> rows = new ArrayList<>();
-        for (int r = 0; r < 4; r++) {
+        List<String> pool = new ArrayList<>();
+        if (recent != null) {
+            for (String e : recent) {
+                if (e != null && !e.isEmpty() && !pool.contains(e)) pool.add(e);
+            }
+        }
+        for (String e : EMOJI) {
+            if (!pool.contains(e)) pool.add(e);
+        }
+        // Десять мест в ряду, как у символов: ширина клавиш совпадает.
+        int slots = 10;
+        int index = 0;
+        for (int r = 0; r < contentRows; r++) {
             List<Key> row = new ArrayList<>();
-            for (int c = 0; c < 8; c++) {
-                String e = EMOJI[r * 8 + c];
+            int count = slots - (r == contentRows - 1 ? 1 : 0);
+            for (int c = 0; c < count; c++) {
+                String e = pool.get(index % pool.size());
+                index++;
                 row.add(new Key(A_CHAR, e, e, 1f, null, null, ICON_NONE));
             }
+            if (r == contentRows - 1) row.add(symbolBackspace(1.0f));
             rows.add(row);
         }
 

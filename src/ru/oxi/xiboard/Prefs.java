@@ -30,11 +30,86 @@ final class Prefs {
     static final String LEARN = "learn";
     static final String LANG = "lang";
     static final String LANGS = "langs";
+    static final String LAYOUTS_REV = "layouts_rev";
+    static final String HAND = "hand";
+    static final String HAND_WIDTH = "hand_width";
+    static final String CLIPBOARD = "clipboard";
+    static final String SCREENSHOTS = "screenshots";
+    static final String SCREENSHOTS_BOOT = "screenshots_boot";
+    static final String CLIP_ITEMS = "clip_items";
+    static final String CLIP_CHARS = "clip_chars";
+    static final String CLIP_DAYS = "clip_days";
+    static final String STRIP_LANG = "strip_lang";
+    static final String STRIP_EMOJI = "strip_emoji";
+    static final String STRIP_CLIP = "strip_clip";
+    static final String STRIP_MIC = "strip_mic";
+    static final String STRIP_SETTINGS = "strip_settings";
+    static final String GAP_X = "gap_x";
+    static final String GAP_Y = "gap_y";
+    static final String PAD_X = "pad_x";
+    static final String PAD_Y = "pad_y";
+    static final String RADIUS = "radius";
+    static final String TEXT_SCALE = "text_scale";
+    static final String STRIP_HEIGHT = "strip_height";
+    static final String SUGGESTION_SIZE = "suggestion_size";
+    static final String FONT = "font";
+    static final String LONG_PRESS = "long_press";
+    static final String REPEAT_DELAY = "repeat_delay";
+    static final String REPEAT_EVERY = "repeat_every";
+    static final String SWIPE_THRESHOLD = "swipe_threshold";
+    static final String GESTURE = "gesture";
+    static final String EMOJI_RECENT = "emoji_recent";
+    static final String SHIFT_LOCK = "shift_lock";
+    static final String VOICE_CONTINUOUS = "voice_continuous";
 
     static final int HEIGHT_MIN = 44;
     static final int HEIGHT_MAX = 78;
     static final int VIBRATE_MIN = 8;
     static final int VIBRATE_MAX = 36;
+    static final int GAP_MIN = 0;
+    static final int GAP_MAX = 12;
+    static final int PAD_MIN = 0;
+    static final int PAD_MAX = 16;
+    static final int RADIUS_MIN = 0;
+    static final int RADIUS_MAX = 20;
+    static final int TEXT_MIN = 60;
+    static final int TEXT_MAX = 160;
+    static final int STRIP_HEIGHT_MIN = 28;
+    static final int STRIP_HEIGHT_MAX = 72;
+    static final int SUGGESTION_SIZE_MIN = 10;
+    static final int SUGGESTION_SIZE_MAX = 24;
+    static final int LONG_PRESS_MIN = 200;
+    static final int LONG_PRESS_MAX = 900;
+    static final int REPEAT_DELAY_MIN = 150;
+    static final int REPEAT_DELAY_MAX = 800;
+    static final int REPEAT_EVERY_MIN = 25;
+    static final int REPEAT_EVERY_MAX = 160;
+    static final int SWIPE_MIN = 24;
+    static final int SWIPE_MAX = 90;
+
+    /** Порядок совпадает с Theme.withOverrides. */
+    static final String[] COLOR_KEYS = {
+            "color_bg", "color_key", "color_key_pressed", "color_special",
+            "color_special_pressed", "color_border", "color_text",
+            "color_muted", "color_strip", "color_accent",
+            "color_green", "color_amber", "color_red"
+    };
+    static final String[] COLOR_NAMES = {
+            "Фон", "Клавиша", "Нажатая клавиша", "Служебная клавиша",
+            "Нажатая служебная", "Рамка", "Текст", "Вторичный текст",
+            "Полоса", "Акцент", "Успех", "Предупреждение", "Ошибка"
+    };
+    static final int COLOR_COUNT = COLOR_KEYS.length;
+
+    /** Всё оформление клавиатуры одним объектом. */
+    static final class Look {
+        int height;
+        int gapX, gapY, padX, padY, radius;
+        int textScale, stripHeight, font;
+        int longPressMs, repeatDelayMs, repeatEveryMs, swipeThresholdDp;
+        boolean borders, popup, swipeSpace, gesture;
+        boolean shiftLock;
+    }
 
     private Prefs() {
     }
@@ -77,6 +152,132 @@ final class Prefs {
 
     static int suggestionCount(Context c) {
         return clamp(of(c).getInt(SUGGESTION_COUNT, 3), 3, 5);
+    }
+
+    /** Сколько обычных копий держать. 0 — без ограничения. */
+    static int clipItems(Context c) {
+        return Math.max(0, of(c).getInt(CLIP_ITEMS, 60));
+    }
+
+    /** Общий размер текста истории в символах. 0 — без ограничения. */
+    static int clipChars(Context c) {
+        return Math.max(0, of(c).getInt(CLIP_CHARS, 200_000));
+    }
+
+    /** Срок хранения обычных копий в днях. 0 — без ограничения. */
+    static int clipDays(Context c) {
+        return Math.max(0, of(c).getInt(CLIP_DAYS, 0));
+    }
+
+    static int gapX(Context c) {
+        return clamp(of(c).getInt(GAP_X, 2), GAP_MIN, GAP_MAX);
+    }
+
+    static int gapY(Context c) {
+        return clamp(of(c).getInt(GAP_Y, 3), GAP_MIN, GAP_MAX + 4);
+    }
+
+    static int padX(Context c) {
+        return clamp(of(c).getInt(PAD_X, 2), PAD_MIN, PAD_MAX);
+    }
+
+    static int padY(Context c) {
+        return clamp(of(c).getInt(PAD_Y, 2), PAD_MIN, PAD_MAX);
+    }
+
+    static int radius(Context c) {
+        return clamp(of(c).getInt(RADIUS, 4), RADIUS_MIN, RADIUS_MAX);
+    }
+
+    static int textScale(Context c) {
+        return clamp(of(c).getInt(TEXT_SCALE, 100), TEXT_MIN, TEXT_MAX);
+    }
+
+    static int stripHeight(Context c) {
+        return clamp(of(c).getInt(STRIP_HEIGHT, 44),
+                STRIP_HEIGHT_MIN, STRIP_HEIGHT_MAX);
+    }
+
+    static int suggestionSize(Context c) {
+        return clamp(of(c).getInt(SUGGESTION_SIZE, 15),
+                SUGGESTION_SIZE_MIN, SUGGESTION_SIZE_MAX);
+    }
+
+    static int font(Context c) {
+        return clamp(of(c).getInt(FONT, 0), 0, 3);
+    }
+
+    static int longPressMs(Context c) {
+        return clamp(of(c).getInt(LONG_PRESS, 360),
+                LONG_PRESS_MIN, LONG_PRESS_MAX);
+    }
+
+    static int repeatDelayMs(Context c) {
+        return clamp(of(c).getInt(REPEAT_DELAY, 380),
+                REPEAT_DELAY_MIN, REPEAT_DELAY_MAX);
+    }
+
+    static int repeatEveryMs(Context c) {
+        return clamp(of(c).getInt(REPEAT_EVERY, 55),
+                REPEAT_EVERY_MIN, REPEAT_EVERY_MAX);
+    }
+
+    static int swipeThresholdDp(Context c) {
+        return clamp(of(c).getInt(SWIPE_THRESHOLD, 48), SWIPE_MIN, SWIPE_MAX);
+    }
+
+    static Look look(Context c) {
+        Look l = new Look();
+        l.height = height(c);
+        l.gapX = gapX(c);
+        l.gapY = gapY(c);
+        l.padX = padX(c);
+        l.padY = padY(c);
+        l.radius = radius(c);
+        l.textScale = textScale(c);
+        l.stripHeight = stripHeight(c);
+        l.font = font(c);
+        l.longPressMs = longPressMs(c);
+        l.repeatDelayMs = repeatDelayMs(c);
+        l.repeatEveryMs = repeatEveryMs(c);
+        l.swipeThresholdDp = swipeThresholdDp(c);
+        l.borders = b(c, BORDERS, true);
+        l.popup = b(c, POPUP, true);
+        l.swipeSpace = b(c, SWIPE_SPACE, true);
+        l.gesture = b(c, GESTURE, true);
+        l.shiftLock = b(c, SHIFT_LOCK, true);
+        return l;
+    }
+
+    /** -1 — цвет не переопределён, берётся из палитры. */
+    static int colorOverride(Context c, int index) {
+        if (index < 0 || index >= COLOR_KEYS.length) return -1;
+        return of(c).getInt(COLOR_KEYS[index], -1);
+    }
+
+    static int[] colorOverrides(Context c) {
+        int[] out = new int[COLOR_KEYS.length];
+        for (int i = 0; i < out.length; i++) out[i] = colorOverride(c, i);
+        return out;
+    }
+
+    static Theme themeFor(Context c, int mode, int accentIndex) {
+        return Theme.withOverrides(
+                Theme.of(mode, accentIndex, Theme.night(c)),
+                colorOverrides(c));
+    }
+
+    static Theme uiTheme(Context c) {
+        return themeFor(c, themeMode(c), accent(c));
+    }
+
+    /** 0 — обычная, 1 — левая рука, 2 — правая. */
+    static int hand(Context c) {
+        return clamp(of(c).getInt(HAND, 0), 0, 2);
+    }
+
+    static int handWidth(Context c) {
+        return clamp(of(c).getInt(HAND_WIDTH, 85), 65, 100);
     }
 
     static boolean b(Context c, String key, boolean def) {
