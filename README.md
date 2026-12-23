@@ -5,7 +5,7 @@ Android-клавиатура (IME): 54 раскладки и МФА, подск�
 Без Gradle, AndroidX и сетевого доступа.
 
 - package: `ru.oxi.xiboard`
-- version: `2.5.11` (`versionCode 33`)
+- version: `2.5.15` (`versionCode 37`)
 - minSdk: `26`, targetSdk: `34`
 - разрешения: `VIBRATE`, `RECORD_AUDIO` для офлайн-голоса; доступ к фото — по желанию, только для подсказки скриншотов
 - APK: `build-local/xiboard.apk` (~59 МБ: внутри офлайн-модель Vosk
