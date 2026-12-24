@@ -71,7 +71,7 @@ final class Ui {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
         d.setColor(fill);
-        d.setCornerRadius(dp(c, radiusDp));
+        d.setCornerRadius(0); // OxiEcosystem: No-round (radiusDp ignored)
         if (stroke != Color.TRANSPARENT) {
             d.setStroke(Math.max(1, dp(c, strokeDp)), stroke);
         }

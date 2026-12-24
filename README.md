@@ -349,3 +349,7 @@ Vosk (`com.alphacephei:vosk-android`, Apache 2.0) и русская модель
 - Рукописный ввод не реализован: для распознавания нужна отдельная модель
   (ML Kit Digital Ink или аналог), её в APK нет. Стилус работает как палец.
 - Языки без словаря не дают подсказок и автозамены.
+
+## OxiEcosystem
+
+Стиль — **Nord + No-round** (`oxi-does-dev/OxiEcosystem`, DESIGN.md там же): палитра Nord, радиусы 0. См. OxiEcosystem/README.md в Projex для карты экосистемы (oxide ↔ rocksy-shell ↔ openschool ↔ xiboard).

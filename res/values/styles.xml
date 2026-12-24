@@ -2,26 +2,26 @@
 <resources>
     <style name="Xiboard" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/serif_regular</item>
-        <item name="android:windowBackground">#000000</item>
-        <item name="android:colorBackground">#000000</item>
-        <item name="android:colorAccent">#FFFFFF</item>
-        <item name="android:colorPrimary">#FFFFFF</item>
-        <item name="android:colorPrimaryDark">#000000</item>
-        <item name="android:statusBarColor">#000000</item>
-        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">#2E3440</item>
+        <item name="android:colorBackground">#2E3440</item>
+        <item name="android:colorAccent">#88C0D0</item>
+        <item name="android:colorPrimary">#3B4252</item>
+        <item name="android:colorPrimaryDark">#2E3440</item>
+        <item name="android:statusBarColor">#2E3440</item>
+        <item name="android:navigationBarColor">#2E3440</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:textColorPrimary">#FFFFFF</item>
-        <item name="android:textColorSecondary">#9C9C9C</item>
+        <item name="android:textColorPrimary">#ECEFF4</item>
+        <item name="android:textColorSecondary">#D8DEE9</item>
         <item name="android:alertDialogTheme">@style/XiboardDialog</item>
     </style>
 
     <style name="XiboardDialog" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:fontFamily">@font/serif_regular</item>
-        <item name="android:colorAccent">#FFFFFF</item>
-        <item name="android:windowBackground">#050505</item>
-        <item name="android:textColorPrimary">#FFFFFF</item>
-        <item name="android:textColorSecondary">#9C9C9C</item>
+        <item name="android:colorAccent">#88C0D0</item>
+        <item name="android:windowBackground">#3B4252</item>
+        <item name="android:textColorPrimary">#ECEFF4</item>
+        <item name="android:textColorSecondary">#D8DEE9</item>
         <item name="android:windowIsFloating">true</item>
     </style>
 </resources>

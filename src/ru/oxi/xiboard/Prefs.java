@@ -187,7 +187,7 @@ final class Prefs {
     }
 
     static int radius(Context c) {
-        return clamp(of(c).getInt(RADIUS, 4), RADIUS_MIN, RADIUS_MAX);
+        return clamp(of(c).getInt(RADIUS, 0), RADIUS_MIN, RADIUS_MAX); // OxiEcosystem: No-round default
     }
 
     static int textScale(Context c) {

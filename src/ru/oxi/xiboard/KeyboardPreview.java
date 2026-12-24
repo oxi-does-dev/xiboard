@@ -41,7 +41,7 @@ final class KeyboardPreview extends View {
         if (theme == null) return;
         float w = getWidth();
         float h = getHeight();
-        float radius = dp(3);
+        float radius = dp(0); // OxiEcosystem: No-round
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.bg);

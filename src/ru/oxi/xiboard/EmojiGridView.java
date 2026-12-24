@@ -32,7 +32,7 @@ final class EmojiGridView extends View {
         super(context);
         emojiTypeface = EmojiFont.get(context);
         paint.setTextAlign(Paint.Align.CENTER);
-        radius = dp(5);
+        radius = dp(0); // OxiEcosystem: No-round
         setFocusable(false);
         setClickable(true);
     }

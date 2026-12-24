@@ -23,12 +23,12 @@ final class AltBarView extends View {
     private int selected = -1;
     private float centerX = -1f;
     private float textScale = 100f;
-    private float radius = 6f;
+    private float radius = 0f; // OxiEcosystem: No-round
 
     AltBarView(Context context) {
         super(context);
         emojiTypeface = EmojiFont.get(context);
-        radius = 6f * getResources().getDisplayMetrics().density;
+        radius = 0f; // OxiEcosystem: No-round
         paint.setTextAlign(Paint.Align.CENTER);
         setClickable(false);
         setFocusable(false);

@@ -213,7 +213,7 @@ final class KeyboardView extends View {
         paint.setTypeface(typeface);
         paint.setTextAlign(Paint.Align.CENTER);
         swipeThreshold = dp(48);
-        radius = dp(4);
+        radius = dp(0); // OxiEcosystem: No-round
         gapX = dp(2);
         gapY = dp(3);
         padX = dp(2);

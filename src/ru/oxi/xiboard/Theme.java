@@ -16,7 +16,7 @@ final class Theme {
     static final int NORD = 4;
     static final int CATPPUCCIN = 5;
     static final int GRUVBOX = 6;
-    static final int DEFAULT = BLACK;
+    static final int DEFAULT = NORD; // OxiEcosystem default
 
     static final String[] NAMES = {
             "Как в системе", "Светлая бумага", "Тёмная бумага",
@@ -77,7 +77,7 @@ final class Theme {
     }
 
     static int resolve(int mode, boolean night) {
-        if (mode == AUTO) return night ? DARK : LIGHT;
+        if (mode == AUTO) return night ? NORD : LIGHT; // OxiEcosystem
         return clamp(mode, LIGHT, GRUVBOX);
     }
 
