@@ -280,8 +280,7 @@ public class KeyboardService extends InputMethodService
         TextView clear = Ui.pill(this, "Очистить", theme, false);
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                clips.clear();
-                refreshClipPanel();
+                confirmClearClipboard();
             }
         });
         head.addView(clear);
@@ -358,6 +357,83 @@ public class KeyboardService extends InputMethodService
         panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return panel;
+    }
+
+    /** Очистка истории буфера — только после подтверждения. */
+    private void confirmClearClipboard() {
+        if (clips == null || choicePanel == null) return;
+        final List<ClipboardStore.Clip> items = clips.list();
+        if (items.isEmpty()) {
+            Ui.toast(this, "история буфера уже пуста");
+            return;
+        }
+        long bytes = clips.totalBytes();
+        choicePanel.removeAllViews();
+        choicePanel.setBackgroundColor(theme.light ? 0x66000000 : 0x99000000);
+
+        LinearLayout card = Ui.card(this, theme);
+        card.setClickable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // клик по карточке не закрывает подтверждение
+            }
+        });
+
+        TextView title = Ui.text(this, "Очистить буфер обмена?",
+                18, theme.text, true);
+        card.addView(title);
+        TextView note = Ui.text(this,
+                "Будут удалены все записи (" + items.size() + " шт., "
+                        + sizeLabel(bytes) + ") и сохранённые скриншоты. "
+                        + "Это действие нельзя отменить.",
+                13, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        LinearLayout buttons = Ui.row(this);
+        buttons.setGravity(Gravity.END);
+        TextView cancel = Ui.pill(this, "Отмена", theme, false);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hideChoicePanel();
+            }
+        });
+        final TextView ok = Ui.pill(this, "Очистить", theme, true);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                clips.clear();
+                hideChoicePanel();
+                refreshClipPanel();
+                Ui.toast(KeyboardService.this, "история буфера очищена");
+            }
+        });
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        gap.leftMargin = Ui.dp(this, 8);
+        buttons.addView(cancel);
+        buttons.addView(ok, gap);
+        card.addView(buttons);
+
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        int margin = Ui.dp(this, 12);
+        ScrollView cardScroll = new ScrollView(this);
+        cardScroll.setFillViewport(false);
+        cardScroll.setClipToPadding(false);
+        cardScroll.setPadding(margin, margin, margin, margin);
+        cardScroll.addView(card, cardLp);
+        choicePanel.addView(cardScroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.BOTTOM));
+
+        fitPanel(choicePanel);
+        choicePanel.setVisibility(View.VISIBLE);
+        choicePanel.bringToFront();
+        choicePanelShown = true;
     }
 
     private void addEditTool(LinearLayout row, String label, final int action) {

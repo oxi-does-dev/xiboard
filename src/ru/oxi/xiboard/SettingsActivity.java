@@ -1347,8 +1347,22 @@ public class SettingsActivity extends Activity {
         TextView clear = Ui.pill(this, "Очистить историю", theme, false);
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new ClipboardStore(SettingsActivity.this).clear();
-                Ui.toast(SettingsActivity.this, "история очищена");
+                final ClipboardStore store = new ClipboardStore(SettingsActivity.this);
+                if (store.list().isEmpty()) {
+                    Ui.toast(SettingsActivity.this, "история уже пуста");
+                    return;
+                }
+                Ui.confirm(SettingsActivity.this, theme,
+                        "Очистить историю буфера?",
+                        "Все записи и сохранённые скриншоты будут удалены. "
+                                + "Это действие нельзя отменить.",
+                        "Очистить", new Runnable() {
+                            @Override public void run() {
+                                store.clear();
+                                Ui.toast(SettingsActivity.this,
+                                        "история буфера очищена");
+                            }
+                        });
             }
         });
         card.addView(clear);
