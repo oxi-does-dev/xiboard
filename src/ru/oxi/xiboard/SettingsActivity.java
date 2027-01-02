@@ -201,6 +201,7 @@ public class SettingsActivity extends Activity {
         addCard(stripCard());
         addCard(voiceCard());
         addCard(handCard());
+        addCard(floatingCard());
         addCard(inputCard());
         addCard(clipboardCard());
         addCard(dictionaryCard());
@@ -935,11 +936,11 @@ public class SettingsActivity extends Activity {
         card.addView(modelState);
 
         TextView note = Ui.text(this,
-                "Встроенная лёгкая модель работает сразу и полностью офлайн. "
-                        + "Для точной диктовки можно импортировать русскую модель "
-                        + "Vosk в zip: vosk-model-ru-0.42 (1.8 ГБ, лучшая) или "
-                        + "vosk-model-ru-0.22 (1.5 ГБ). Скачай zip в браузере, "
-                        + "распакуй не нужно — просто выбери файл здесь. "
+                "Встроенная модель tinyasr (en-ru-uk, Zipformer INT4) "
+                        + "работает сразу и полностью офлайн: русский, английский "
+                        + "и украинский, язык определяется автоматически по речи. "
+                        + "Можно импортировать другую модель tinyasr в формате "
+                        + ".tzf или .tzf.gz — просто выбери файл здесь. "
                         + "Модель хранится внутри приложения, сеть при "
                         + "распознавании не используется.",
                 12, theme.muted, false);
@@ -977,7 +978,7 @@ public class SettingsActivity extends Activity {
                 @Override public void onClick(View v) {
                     Ui.confirm(SettingsActivity.this, theme,
                             "Удалить свою модель?",
-                            "Голос снова будет использовать встроенную лёгкую модель.",
+                            "Голос снова будет использовать встроенную модель tinyasr.",
                             "Удалить", new Runnable() {
                                 @Override public void run() {
                                     VoiceEngine.removeCustomModel(SettingsActivity.this);
@@ -1181,6 +1182,54 @@ public class SettingsActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
         card.addView(width);
+        return card;
+    }
+
+    // -------------------------------------------------- плавающая клавиатура
+
+    private View floatingCard() {
+        LinearLayout card = Ui.card(this, theme);
+        card.addView(Ui.sectionTitle(this, "Плавающая клавиатура", theme));
+
+        TextView note = Ui.text(this,
+                "Клавиатура отрывается от нижнего края и занимает часть экрана. "
+                        + "Перетаскивай её за верхнюю плашку, а размер меняй "
+                        + "ручкой ↘ на плашке или ползунками ниже. "
+                        + "Кнопка «Закрепить» возвращает клавиатуру вниз.",
+                13, theme.muted, false);
+        note.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 8));
+        note.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(note);
+
+        card.addView(toggle("Плавающая клавиатура",
+                "перетаскивается и меняет размер",
+                Prefs.FLOAT, false));
+
+        card.addView(slider("Ширина", " % экрана",
+                Prefs.FLOAT_W, Prefs.floatWidth(this),
+                Prefs.FLOAT_W_MIN, Prefs.FLOAT_W_MAX));
+        card.addView(slider("Высота", " % от обычной",
+                Prefs.FLOAT_H, Prefs.floatHeight(this),
+                Prefs.FLOAT_H_MIN, Prefs.FLOAT_H_MAX));
+
+        TextView reset = Ui.pill(this, "Сбросить положение и размер", theme, false);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(this, 10);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                sp.edit()
+                        .putInt(Prefs.FLOAT_W, Prefs.FLOAT_W_DEFAULT)
+                        .putInt(Prefs.FLOAT_H, Prefs.FLOAT_H_DEFAULT)
+                        .putInt(Prefs.FLOAT_X, Prefs.FLOAT_X_DEFAULT)
+                        .putInt(Prefs.FLOAT_Y, Prefs.FLOAT_Y_DEFAULT)
+                        .apply();
+                rebuild();
+                Ui.toast(SettingsActivity.this, "положение и размер сброшены");
+            }
+        });
+        card.addView(reset, rlp);
         return card;
     }
 

@@ -679,8 +679,10 @@ final class KeyboardLayout {
             boolean last = r == lang.rows.length - 1;
             List<Key> row = new ArrayList<>();
             if (last && lang.shift) {
-                row.add(new Key(A_SHIFT, "\u2191", "", 1.4f, null, null,
-                        ICON_NONE, 48f));
+                // Одно место в сетке ряда, как у букв: Shift и Backspace
+                // больше не отнимают ширину у нижних букв.
+                row.add(new Key(A_SHIFT, "\u2191", "", 1f, null, null,
+                        ICON_NONE, 0f));
             }
             row.addAll(letterRow(lang, lang.rows[r], shift));
             if (last) {
@@ -755,8 +757,8 @@ final class KeyboardLayout {
     }
 
     private static Key backspace() {
-        return new Key(A_BACKSPACE, "\u2190", "", 1.4f, null, null,
-                ICON_NONE, 48f);
+        return new Key(A_BACKSPACE, "\u2190", "", 1f, null, null,
+                ICON_NONE, 0f);
     }
 
     /**
@@ -789,8 +791,8 @@ final class KeyboardLayout {
         }
         if (custom.shift && !shiftKey && !rows.isEmpty()) {
             rows.get(rows.size() - 1).add(0,
-                    new Key(A_SHIFT, "\u2191", "", 1.4f, null, null,
-                            ICON_NONE, 48f));
+                    new Key(A_SHIFT, "\u2191", "", 1f, null, null,
+                            ICON_NONE, 0f));
         }
         if (!usesOwnBottom(custom)) {
             if (!hasAction(custom, A_BACKSPACE) && !rows.isEmpty()) {

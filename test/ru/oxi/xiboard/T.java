@@ -257,12 +257,7 @@ public class T {
                     if (k.action == KeyboardLayout.A_BACKSPACE) bsCount++;
                 }
                 KeyboardLayout.Key last = content.get(content.size() - 1);
-                boolean gridPage = page == KeyboardLayout.PAGE_SYMBOLS
-                        || page == KeyboardLayout.PAGE_SYMBOLS2
-                        || page == KeyboardLayout.PAGE_EMOJI;
-                boolean bsWidth = gridPage
-                        ? last.fixed == 0f && last.weight >= 1f
-                        : last.fixed == 48f;
+                boolean bsWidth = last.fixed == 0f && last.weight >= 1f;
                 ok(bsCount == 1 && last.action == KeyboardLayout.A_BACKSPACE
                                 && bsWidth,
                         "backspace: конец последнего ряда, страница " + page
@@ -270,6 +265,24 @@ public class T {
             }
             ok(sameHeight, "все страницы одной высоты"
                     + (numberRow ? " с цифровым рядом" : ""));
+        }
+
+        // Нижний буквенный ряд — ровная сетка: Shift и Backspace занимают
+        // столько же места, сколько буква, и не сжимают zxcvbnm / ζχψω / зхцв.
+        // Shift и Backspace в буквенном ряду занимают ровно одно место, как
+        // буквы, а не 48 dp: иначе нижние zxcvbnm / зхцвнм / ζχψωβνμς сжимались.
+        String[] bottomGridLangs = {"ru", "ru_student", "en", "en_ycuken", "el"};
+        int[] bottomGridSlots = {11, 11, 9, 12, 10};
+        for (int gi = 0; gi < bottomGridLangs.length; gi++) {
+            String id = bottomGridLangs[gi];
+            List<List<KeyboardLayout.Key>> lr = KeyboardLayout.rows(
+                    id, KeyboardLayout.PAGE_LETTERS, false, false, "→");
+            List<KeyboardLayout.Key> lastLetters = lr.get(lr.size() - 2);
+            boolean equal = lastLetters.size() == bottomGridSlots[gi];
+            for (KeyboardLayout.Key k : lastLetters) {
+                if (k.fixed != 0f || k.weight != 1f) equal = false;
+            }
+            ok(equal, "нижний буквенный ряд — ровная сетка: " + id);
         }
 
         // Язык распознавания речи следует текущей раскладке.
@@ -661,10 +674,16 @@ public class T {
                         && allEmoji.contains("\uD83E\uDEF9")
                         && allEmoji.contains("\uD83C\uDDF7\uD83C\uDDFA"),
                 "эмодзи: новые Emoji 18.0 и флаги на месте");
-        ok(Files.isRegularFile(Paths.get("assets/vosk-model-small-ru-0.22.zip"))
+        ok(Files.isRegularFile(Paths.get("assets/tinyasr/en-ru-uk.tzf.gz"))
                         && Files.size(Paths.get(
-                                "assets/vosk-model-small-ru-0.22.zip")) > 40_000_000,
-                "голос: русская модель Vosk лежит внутри APK");
+                                "assets/tinyasr/en-ru-uk.tzf.gz")) > 30_000_000
+                        && Files.isRegularFile(Paths.get(
+                                "assets/tinyasr/tinylid.bin.gz"))
+                        && Files.isRegularFile(Paths.get(
+                                "assets/tinyasr/silero_vad.onnx.gz"))
+                        && Files.isRegularFile(Paths.get(
+                                "libs/tinyasr/jni/arm64-v8a/libtinyasr_jni.so")),
+                "голос: модель tinyasr en-ru-uk, tinylid, VAD и JNI лежат в APK");
         ok("18.0".equals(EmojiData.UNICODE_VERSION)
                         && Files.size(Paths.get("assets/emoji/NotoColorEmoji.ttf"))
                         > 1_000_000,

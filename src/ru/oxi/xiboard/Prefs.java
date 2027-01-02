@@ -62,6 +62,11 @@ final class Prefs {
     static final String EMOJI_RECENT = "emoji_recent";
     static final String SHIFT_LOCK = "shift_lock";
     static final String VOICE_CONTINUOUS = "voice_continuous";
+    static final String FLOAT = "float_mode";
+    static final String FLOAT_W = "float_w";
+    static final String FLOAT_H = "float_h";
+    static final String FLOAT_X = "float_x";
+    static final String FLOAT_Y = "float_y";
 
     static final int HEIGHT_MIN = 44;
     static final int HEIGHT_MAX = 78;
@@ -87,6 +92,14 @@ final class Prefs {
     static final int REPEAT_EVERY_MAX = 160;
     static final int SWIPE_MIN = 24;
     static final int SWIPE_MAX = 90;
+    static final int FLOAT_W_MIN = 55;
+    static final int FLOAT_W_MAX = 100;
+    static final int FLOAT_H_MIN = 70;
+    static final int FLOAT_H_MAX = 140;
+    static final int FLOAT_W_DEFAULT = 82;
+    static final int FLOAT_H_DEFAULT = 100;
+    static final int FLOAT_X_DEFAULT = 500;
+    static final int FLOAT_Y_DEFAULT = 1000;
 
     /** Порядок совпадает с Theme.withOverrides. */
     static final String[] COLOR_KEYS = {
@@ -110,6 +123,32 @@ final class Prefs {
         int longPressMs, repeatDelayMs, repeatEveryMs, swipeThresholdDp;
         boolean borders, popup, swipeSpace, gesture;
         boolean shiftLock;
+
+        /** Копия оформления с высотой рядов и полосы, умноженной на percent/100. */
+        Look scaledHeight(int percent) {
+            if (percent == 100) return this;
+            Look l = new Look();
+            l.height = Math.max(30, Math.round(height * percent / 100f));
+            l.gapX = gapX;
+            l.gapY = gapY;
+            l.padX = padX;
+            l.padY = padY;
+            l.radius = radius;
+            l.textScale = textScale;
+            l.stripHeight = Math.max(22, Math.min(84,
+                    Math.round(stripHeight * percent / 100f)));
+            l.font = font;
+            l.longPressMs = longPressMs;
+            l.repeatDelayMs = repeatDelayMs;
+            l.repeatEveryMs = repeatEveryMs;
+            l.swipeThresholdDp = swipeThresholdDp;
+            l.borders = borders;
+            l.popup = popup;
+            l.swipeSpace = swipeSpace;
+            l.gesture = gesture;
+            l.shiftLock = shiftLock;
+            return l;
+        }
     }
 
     private Prefs() {
@@ -225,6 +264,28 @@ final class Prefs {
 
     static int swipeThresholdDp(Context c) {
         return clamp(of(c).getInt(SWIPE_THRESHOLD, 48), SWIPE_MIN, SWIPE_MAX);
+    }
+
+    static boolean floating(Context c) {
+        return b(c, FLOAT, false);
+    }
+
+    static int floatWidth(Context c) {
+        return clamp(of(c).getInt(FLOAT_W, FLOAT_W_DEFAULT), FLOAT_W_MIN, FLOAT_W_MAX);
+    }
+
+    static int floatHeight(Context c) {
+        return clamp(of(c).getInt(FLOAT_H, FLOAT_H_DEFAULT), FLOAT_H_MIN, FLOAT_H_MAX);
+    }
+
+    /** Позиция панели по горизонтали: 0..1000 от левого до правого края. */
+    static int floatX(Context c) {
+        return clamp(of(c).getInt(FLOAT_X, FLOAT_X_DEFAULT), 0, 1000);
+    }
+
+    /** Позиция панели по вертикали: 0..1000 от верха до низа экрана. */
+    static int floatY(Context c) {
+        return clamp(of(c).getInt(FLOAT_Y, FLOAT_Y_DEFAULT), 0, 1000);
     }
 
     static Look look(Context c) {

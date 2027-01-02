@@ -5,24 +5,28 @@ import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
-import org.vosk.Model;
-import org.vosk.Recognizer;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.List;
+import java.util.zip.GZIPInputStream;
 
 /**
- * Офлайн-распознавание речи на Vosk. Лёгкая русская модель лежит в APK
- * и распаковывается при первом запуске. В настройках можно импортировать
- * более точную модель (zip с alphacephei.com/vosk/models): она хранится
- * в приватной папке приложения и используется вместо встроенной.
+ * Офлайн-распознавание речи на tinyasr (Zipformer INT4) с определением
+ * языка через tinylid и VAD Silero. Внутри APK лежит модель en-ru-uk
+ * (русский, английский, украинский); при первом запуске она
+ * распаковывается в память приложения. В настройках можно импортировать
+ * другую модель tinyasr (.tzf или .tzf.gz) — она хранится в приватной
+ * папке приложения и используется вместо встроенной.
  */
 final class VoiceEngine {
 
@@ -41,39 +45,61 @@ final class VoiceEngine {
         boolean cancelled();
     }
 
-    static final String ASSET = "vosk-model-small-ru-0.22.zip";
-    static final String MODEL_NAME = "vosk-model-small-ru-0.22";
-    private static final String STAMP = "ready-ru-small-0.22-1";
-    private static final String CUSTOM_ROOT = "voice-model-big";
-    private static final String CUSTOM_TMP = "voice-model-big.tmp";
+    private static final String ASSETS = "tinyasr";
+    private static final String ASR_ASSET = "en-ru-uk.tzf.gz";
+    private static final String VAD_ASSET = "silero_vad.onnx.gz";
+    private static final String LID_ASSET = "tinylid.bin.gz";
+    private static final String ASR_FILE = "en-ru-uk.tzf";
+    private static final String VAD_FILE = "silero_vad.onnx";
+    private static final String LID_FILE = "tinylid.bin";
+    private static final String BUNDLED_ROOT = "tinyasr-model";
+    private static final String BUNDLED_TMP = "tinyasr-model.tmp";
+    private static final String BUNDLED_STAMP = ".ready-v1";
+    private static final String CUSTOM_ROOT = "tinyasr-custom";
+    private static final String CUSTOM_TMP = "tinyasr-custom.tmp";
     private static final int SAMPLE_RATE = 16000;
+    private static final int MAX_LANG_SECONDS = 30;
+    private static final int MAX_LANG_SAMPLES = SAMPLE_RATE * MAX_LANG_SECONDS;
 
-    /** Модель тяжёлая, поэтому держим её между сеансами. */
-    private static Model sharedModel;
-    private static String sharedModelPath;
     private static final Object MODEL_LOCK = new Object();
+    private static long sharedModels;
+    private static String sharedModelsKey;
+    private static long sharedLid;
+    private static String sharedLidKey;
 
     private final Context context;
     private final Listener listener;
     private final boolean continuous;
+    private final String keyboardLang;
     private volatile boolean stopped;
     private volatile AudioRecord record;
     private Thread thread;
 
-    VoiceEngine(Context context, Listener listener) {
-        this(context, listener, false);
-    }
+    private final StringBuilder committed = new StringBuilder();
+    private String partialWords = "";
+    private String shownPartial = "";
+    private final float[] langAudio = new float[MAX_LANG_SAMPLES];
+    private int langLen;
+    private int lastDetectLen;
+    private boolean segmentInserted;
+    private long session;
+    private String currentLang = "";
+    private List<String> modelLangs = new ArrayList<>();
+    private boolean finishRequested;
+    private boolean heard;
 
-    VoiceEngine(Context context, Listener listener, boolean continuous) {
+    VoiceEngine(Context context, Listener listener, boolean continuous, String keyboardLang) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         this.continuous = continuous;
+        this.keyboardLang = keyboardLang;
     }
 
     /** Папка импортированной модели или null, если её нет. */
     static File customModelDir(Context context) {
         if (context == null) return null;
-        return findModelDir(new File(context.getFilesDir(), CUSTOM_ROOT), 3);
+        File dir = new File(context.getFilesDir(), CUSTOM_ROOT);
+        return new File(dir, "model.tzf").isFile() ? dir : null;
     }
 
     static boolean hasCustomModel(Context context) {
@@ -81,47 +107,101 @@ final class VoiceEngine {
     }
 
     static String activeModelName(Context context) {
-        File custom = customModelDir(context);
-        return custom == null ? MODEL_NAME : custom.getName();
+        return hasCustomModel(context)
+                ? "tinyasr (своя модель)"
+                : "tinyasr en-ru-uk (ru, en, uk)";
     }
 
-    /** Установить свою модель из zip. Старая модель заменяется только после успеха. */
+    /** Установить свою модель tinyasr из .tzf или .tzf.gz. Старая заменяется только после проверки. */
     static File installCustomModel(Context context, InputStream raw,
                                    Progress progress) throws IOException {
         if (context == null || raw == null) throw new IOException("нет файла модели");
         File files = context.getFilesDir();
         File tmp = new File(files, CUSTOM_TMP);
         delete(tmp);
-        if (!tmp.mkdirs()) throw new IOException("нет места для модели");
-        boolean installed = false;
+        boolean ok = false;
         try {
             if (progress != null) progress.onStatus("Распаковываю модель…");
-            boolean done = extract(raw, tmp, progress);
-            if (!done) throw new IOException("импорт отменён");
-            if (findModelDir(tmp, 3) == null) {
-                throw new IOException("в zip нет модели Vosk (нужны am/final.mdl и conf/model.conf)");
+            File helpers = ensureBundledLocked(context, progress);
+            InputStream in = raw;
+            PushbackInputStream push = new PushbackInputStream(raw, 2);
+            byte[] magic = new byte[2];
+            int got = push.read(magic);
+            if (got > 0) push.unread(magic, 0, got);
+            in = push;
+            if (got == 2 && (magic[0] & 0xff) == 0x1f && (magic[1] & 0xff) == 0x8b) {
+                in = new GZIPInputStream(push, 65536);
             }
-            File root = new File(files, CUSTOM_ROOT);
+            long total = 0;
+            long lastMb = -1;
+            try {
+                FileOutputStream out = new FileOutputStream(tmp);
+                try {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        if (progress != null && progress.cancelled()) {
+                            throw new IOException("импорт отменён");
+                        }
+                        out.write(buffer, 0, n);
+                        total += n;
+                        long mb = total / (4L * 1024L * 1024L);
+                        if (mb != lastMb) {
+                            lastMb = mb;
+                            if (progress != null) {
+                                progress.onStatus("Читаю модель… "
+                                        + (total / (1024L * 1024L)) + " МБ");
+                            }
+                        }
+                    }
+                } finally {
+                    try {
+                        out.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } finally {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (total < 1024 * 1024) throw new IOException("файл слишком маленький для модели tinyasr");
+            if (progress != null) progress.onStatus("Проверяю модель…");
+            long probe = 0;
+            try {
+                probe = TinyAsrNative.nativeLoad(tmp.getAbsolutePath(),
+                        new File(helpers, VAD_FILE).getAbsolutePath(), null);
+            } catch (IOException e) {
+                throw new IOException("не подходит модель tinyasr: " + message(e));
+            }
+            if (probe == 0) throw new IOException("не подходит модель tinyasr");
+            String langs = TinyAsrNative.nativeLangList(probe);
+            TinyAsrNative.nativeFreeModels(probe);
+            if (langs == null || langs.trim().isEmpty()) {
+                throw new IOException("в модели tinyasr нет языков");
+            }
+            File dir = new File(files, CUSTOM_ROOT);
             File old = new File(files, CUSTOM_ROOT + ".old");
             delete(old);
-            if (root.exists() && !root.renameTo(old)) {
+            if (dir.exists() && !dir.renameTo(old)) {
                 throw new IOException("не удалось заменить модель");
             }
-            if (!tmp.renameTo(root)) {
-                if (old.exists()) old.renameTo(root);
+            if (!dir.mkdirs()) {
+                if (old.exists()) old.renameTo(dir);
+                throw new IOException("нет места для модели");
+            }
+            if (!tmp.renameTo(new File(dir, "model.tzf"))) {
+                delete(dir);
+                if (old.exists()) old.renameTo(dir);
                 throw new IOException("не удалось установить модель");
             }
-            installed = true;
-            File found = findModelDir(root, 3);
-            if (found == null) {
-                delete(root);
-                if (old.exists()) old.renameTo(root);
-                throw new IOException("модель установлена, но не найдена");
-            }
             delete(old);
-            return found;
+            ok = true;
+            invalidateSharedModels();
+            return dir;
         } finally {
-            if (!installed) delete(tmp);
+            if (!ok) delete(tmp);
         }
     }
 
@@ -131,6 +211,17 @@ final class VoiceEngine {
         delete(new File(files, CUSTOM_ROOT));
         delete(new File(files, CUSTOM_ROOT + ".old"));
         delete(new File(files, CUSTOM_TMP));
+        invalidateSharedModels();
+    }
+
+    private static void invalidateSharedModels() {
+        synchronized (MODEL_LOCK) {
+            if (sharedModels != 0) {
+                TinyAsrNative.nativeFreeModels(sharedModels);
+                sharedModels = 0;
+                sharedModelsKey = null;
+            }
+        }
     }
 
     void start() {
@@ -157,14 +248,25 @@ final class VoiceEngine {
 
     private void recognize() {
         AudioRecord audio = null;
-        Recognizer recognizer = null;
         try {
             status("Готовлю модель…");
-            File modelDir = ensureModel();
+            int bigCores = TinyAsrNative.nativePinBigCores();
+            File dir = ensureBundled();
             if (stopped) return;
             status("Загружаю модель…");
-            Model model = model(modelDir);
+            File custom = customModelDir(context);
+            File asr = custom != null ? new File(custom, "model.tzf") : new File(dir, ASR_FILE);
+            File vad = new File(dir, VAD_FILE);
+            File lidFile = new File(dir, LID_FILE);
+            long models = models(asr, vad, bigCores);
             if (stopped) return;
+            String langsCsv = TinyAsrNative.nativeLangList(models);
+            modelLangs = splitLangs(langsCsv);
+            if (modelLangs.isEmpty()) throw new IOException("в модели tinyasr нет языков");
+            long lid = lid(lidFile, vad);
+            currentLang = fallbackLanguage(modelLangs, keyboardLang);
+            if (stopped) return;
+            session = TinyAsrNative.nativeNewSession(models, currentLang, 0, false);
 
             int min = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
@@ -177,17 +279,14 @@ final class VoiceEngine {
                 error("Микрофон занят или недоступен");
                 return;
             }
-            recognizer = new Recognizer(model, SAMPLE_RATE);
             record = audio;
             audio.startRecording();
             status("Говори…");
 
             short[] samples = new short[1600];
-            StringBuilder text = new StringBuilder();
+            float[] chunk = new float[1600];
             long started = System.currentTimeMillis();
             long lastVoice = started;
-            boolean heard = false;
-            String lastPartial = "";
 
             while (!stopped) {
                 int n = audio.read(samples, 0, samples.length);
@@ -197,83 +296,55 @@ final class VoiceEngine {
                     continue;
                 }
                 long now = System.currentTimeMillis();
-                if (recognizer.acceptWaveForm(samples, n)) {
-                    String part = text(recognizer.getResult(), "text");
-                    if (!part.isEmpty()) {
-                        if (text.length() > 0) text.append(' ');
-                        text.append(part);
-                        listener.onPartial(text.toString());
-                        heard = true;
-                        lastVoice = now;
-                        lastPartial = "";
-                    }
-                }
-                String partial = text(recognizer.getPartialResult(), "partial");
-                if (!partial.isEmpty()) {
-                    // Не продлеваем тишину одним и тем же «частичным»
-                    // результатом: иначе непрерывная диктовка не делится
-                    // на фразы, пока не упрётся в общий лимит времени.
-                    if (!partial.equals(lastPartial)) {
-                        lastPartial = partial;
-                        heard = true;
-                        lastVoice = now;
-                    }
-                    if (text.length() > 0) {
-                        listener.onPartial(text + " " + partial);
-                    } else {
-                        listener.onPartial(partial);
-                    }
-                }
+                for (int i = 0; i < n; i++) chunk[i] = samples[i] / 32768f;
+                appendLanguageAudio(chunk, n);
+                byte[] events = TinyAsrNative.nativePush(session, chunk, n);
+                handleEvents(events, now);
+                if (stopped) break;
+                // Язык определяем и в непрерывной диктовке — до первой
+                // вставленной фразы (после неё сессию уже не перезапускаем).
+                maybeDetect(models, lid, false);
+                if (finishRequested) break;
                 if (energy(samples, n) > 650) {
                     heard = true;
                     lastVoice = now;
                 }
-                if (heard && now - lastVoice > (continuous ? 1200 : 2500)) {
-                    if (!continuous) break;
-                    // Непрерывная диктовка: дождались паузы и отдали
-                    // готовую фразу, продолжая слушать дальше.
-                    String tail = text(recognizer.getFinalResult(), "text");
-                    if (!tail.isEmpty()) {
-                        if (text.length() > 0) text.append(' ');
-                        text.append(tail);
-                    }
-                    String segment = text.toString().trim();
-                    text.setLength(0);
-                    if (!segment.isEmpty()) listener.onSegment(segment);
-                    listener.onPartial("");
-                    heard = false;
-                    lastPartial = "";
-                }
-                if (!heard && !continuous && now - started > 9000) break;
-                // Долгая непрерывная сессия всё же заканчивается сама:
-                // микрофон не должен оставаться включённым навсегда.
+                if (!continuous && heard && now - lastVoice > 2500) break;
+                if (!continuous && !heard && now - started > 9000) break;
                 if (continuous && now - started > 120_000) break;
             }
 
-            String tail = text(recognizer.getFinalResult(), "text");
-            if (!tail.isEmpty()) {
-                if (text.length() > 0) text.append(' ');
-                text.append(tail);
-            }
-            String result = text.toString().trim();
-            if (result.isEmpty()) {
-                if (stopped) {
-                    listener.onResult("");
-                } else {
-                    error("Не расслышал. Попробуй ещё раз.");
+            if (session != 0) {
+                if (!continuous) maybeDetect(models, lid, true);
+                if (session != 0) {
+                    handleEvents(TinyAsrNative.nativeFinish(session),
+                            System.currentTimeMillis());
                 }
+            }
+            String rest = committed.toString().trim();
+            if (continuous) {
+                listener.onResult("");
+            } else if (!rest.isEmpty()) {
+                listener.onResult(rest);
+            } else if (stopped) {
+                listener.onResult("");
             } else {
-                listener.onResult(result);
+                error("Не расслышал. Попробуй ещё раз.");
             }
         } catch (Throwable error) {
-            error(message(error));
+            if (stopped) {
+                listener.onResult("");
+            } else {
+                error(message(error));
+            }
         } finally {
             record = null;
-            if (recognizer != null) {
+            if (session != 0) {
                 try {
-                    recognizer.close();
+                    TinyAsrNative.nativeFreeSession(session);
                 } catch (Throwable ignored) {
                 }
+                session = 0;
             }
             if (audio != null) {
                 try {
@@ -283,6 +354,197 @@ final class VoiceEngine {
                 audio.release();
             }
         }
+    }
+
+    private void appendLanguageAudio(float[] chunk, int n) {
+        if (langLen >= MAX_LANG_SAMPLES) return;
+        int take = Math.min(n, MAX_LANG_SAMPLES - langLen);
+        System.arraycopy(chunk, 0, langAudio, langLen, take);
+        langLen += take;
+    }
+
+    /** Определить язык по накопленному аудио; при уверенности перезапустить сессию. */
+    private void maybeDetect(long models, long lid, boolean atFinish) throws Exception {
+        if (lid == 0 || langLen == 0 || modelLangs.size() <= 1) return;
+        if (continuous && segmentInserted) return;
+        float seconds = langLen / (float) SAMPLE_RATE;
+        float threshold;
+        if (atFinish) {
+            threshold = 0.4f;
+        } else {
+            if (seconds < 2.5f) return;
+            if (lastDetectLen > 0 && langLen - lastDetectLen < SAMPLE_RATE * 2) return;
+            threshold = seconds < 5f ? 0.75f : 0.6f;
+        }
+        lastDetectLen = langLen;
+        String candidates = joinLangs(modelLangs);
+        String found = TinyAsrNative.nativeDetect(lid, langAudio, langLen, candidates);
+        if (found == null) return;
+        int bar = found.indexOf('|');
+        String code = bar >= 0 ? found.substring(0, bar) : found;
+        float prob = 0f;
+        if (bar >= 0) {
+            try {
+                prob = Float.parseFloat(found.substring(bar + 1));
+            } catch (Throwable ignored) {
+            }
+        }
+        if (prob < threshold) return;
+        String matched = null;
+        for (String known : modelLangs) {
+            if (known.equalsIgnoreCase(code)) {
+                matched = known;
+                break;
+            }
+        }
+        if (matched == null || matched.equalsIgnoreCase(currentLang)) return;
+        switchLanguage(matched, models);
+    }
+
+    private void switchLanguage(String language, long models) throws Exception {
+        if (session != 0) {
+            TinyAsrNative.nativeFreeSession(session);
+            session = 0;
+        }
+        currentLang = language;
+        committed.setLength(0);
+        partialWords = "";
+        shownPartial = "";
+        finishRequested = false;
+        session = TinyAsrNative.nativeNewSession(models, currentLang, 0, false);
+        float[] chunk = new float[1600];
+        int step = chunk.length;
+        for (int off = 0; off < langLen; off += step) {
+            int n = Math.min(step, langLen - off);
+            System.arraycopy(langAudio, off, chunk, 0, n);
+            byte[] events = TinyAsrNative.nativePush(session, chunk, n);
+            handleEvents(events, System.currentTimeMillis());
+        }
+    }
+
+    private void handleEvents(byte[] data, long now) throws Exception {
+        if (data == null || data.length == 0) return;
+        String json = new String(data, StandardCharsets.UTF_8);
+        if (json.isEmpty()) return;
+        JSONArray events = new JSONArray(json);
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject e = events.optJSONObject(i);
+            if (e == null) continue;
+            String type = e.optString("type", "");
+            if ("commit".equals(type)) {
+                JSONArray words = e.optJSONArray("words");
+                if (continuous) {
+                    String segment = wordsText(words);
+                    committed.setLength(0);
+                    partialWords = "";
+                    if (!segment.isEmpty()) {
+                        segmentInserted = true;
+                        listener.onSegment(segment);
+                    }
+                    updatePartial(now);
+                } else {
+                    appendWords(committed, words);
+                    updatePartial(now);
+                }
+            } else if ("partial".equals(type)) {
+                StringBuilder sb = new StringBuilder();
+                appendWords(sb, e.optJSONArray("open"));
+                appendWords(sb, e.optJSONArray("tail"));
+                partialWords = sb.toString();
+                updatePartial(now);
+            } else if ("eou".equals(type)) {
+                double p = e.optDouble("p", 0);
+                if (!continuous && p > 0.5) {
+                    int total = committed.length() + partialWords.length();
+                    if (total > 0) finishRequested = true;
+                }
+            } else if ("replace".equals(type)) {
+                if (!continuous) {
+                    committed.setLength(0);
+                    appendWords(committed, e.optJSONArray("words"));
+                    updatePartial(now);
+                }
+            }
+        }
+        if (committed.length() > 0 || !partialWords.isEmpty()) heard = true;
+    }
+
+    private void updatePartial(long now) {
+        String display;
+        if (committed.length() == 0) {
+            display = partialWords;
+        } else if (partialWords.isEmpty()) {
+            display = committed.toString();
+        } else {
+            display = committed + " " + partialWords;
+        }
+        display = display.trim();
+        if (display.equals(shownPartial)) return;
+        shownPartial = display;
+        if (!display.isEmpty()) heard = true;
+        listener.onPartial(display);
+    }
+
+    private static void appendWords(StringBuilder sb, JSONArray words) {
+        if (words == null) return;
+        for (int i = 0; i < words.length(); i++) {
+            JSONObject w = words.optJSONObject(i);
+            if (w == null) continue;
+            String text = w.optString("text", "");
+            if (text.isEmpty()) continue;
+            boolean join = w.optBoolean("join", false);
+            if (!join && sb.length() > 0) sb.append(' ');
+            sb.append(text);
+        }
+    }
+
+    private static String wordsText(JSONArray words) {
+        StringBuilder sb = new StringBuilder();
+        appendWords(sb, words);
+        return sb.toString().trim();
+    }
+
+    private static List<String> splitLangs(String csv) {
+        List<String> out = new ArrayList<>();
+        if (csv == null) return out;
+        for (String item : csv.split(",")) {
+            String s = item.trim();
+            if (!s.isEmpty() && !out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    private static String joinLangs(List<String> langs) {
+        StringBuilder sb = new StringBuilder();
+        for (String lang : langs) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(lang);
+        }
+        return sb.toString();
+    }
+
+    private static String fallbackLanguage(List<String> langs, String keyboard) {
+        if (langs.isEmpty()) return "ru";
+        String want = null;
+        if (keyboard != null) {
+            String lower = keyboard.toLowerCase(java.util.Locale.ROOT);
+            if (lower.startsWith("ru")) want = "ru";
+            else if (lower.startsWith("en")) want = "en";
+            else if (lower.startsWith("uk")) want = "uk";
+            else want = lower;
+        }
+        if (want != null) {
+            for (String lang : langs) {
+                if (lang.equalsIgnoreCase(want)) return lang;
+                int dash = lang.indexOf('-');
+                String base = dash > 0 ? lang.substring(0, dash) : lang;
+                if (base.equalsIgnoreCase(want)) return lang;
+            }
+        }
+        for (String lang : langs) {
+            if (lang.equalsIgnoreCase("ru")) return lang;
+        }
+        return langs.get(0);
     }
 
     private static String message(Throwable error) {
@@ -309,162 +571,126 @@ final class VoiceEngine {
         return count == 0 ? 0 : (int) (sum / count);
     }
 
-    private static String text(String json, String key) {
-        try {
-            return new JSONObject(json).optString(key, "").trim();
-        } catch (Throwable ignored) {
-            return "";
-        }
+    /** Распаковать встроенные модели один раз; при обрыве распаковка повторится. */
+    private File ensureBundled() throws IOException {
+        return ensureBundledLocked(context, null);
     }
 
-    private static synchronized Model model(File dir) throws IOException {
-        String path = dir.getAbsolutePath();
-        if (sharedModel != null && path.equals(sharedModelPath)) {
-            return sharedModel;
-        }
-        if (sharedModel != null) {
-            try {
-                sharedModel.close();
-            } catch (Throwable ignored) {
-            }
-            sharedModel = null;
-            sharedModelPath = null;
-        }
-        sharedModel = new Model(path);
-        sharedModelPath = path;
-        return sharedModel;
-    }
-
-    /** Распаковать модель один раз; при обрыве распаковка повторится. */
-    private File ensureModel() throws IOException {
+    private static File ensureBundledLocked(Context context, Progress progress) throws IOException {
         synchronized (MODEL_LOCK) {
-            File custom = customModelDir(context);
-            if (custom != null) return custom;
-            return ensureBundledLocked();
-        }
-    }
-
-    private File ensureBundledLocked() throws IOException {
-        File root = new File(context.getFilesDir(), "voice-model");
-        File marker = new File(root, STAMP);
-        File dir = new File(root, MODEL_NAME);
-        if (dir.isDirectory() && marker.isFile()) return dir;
-
-        File tmp = new File(context.getFilesDir(), "voice-model.tmp");
-        delete(tmp);
-        if (!tmp.mkdirs()) throw new IOException("нет места для модели");
-
-        listener.onStatus("Распаковываю модель…");
-        boolean done;
-        try {
-            done = extract(context.getAssets().open(ASSET), tmp,
-                    new Progress() {
-                        @Override public void onStatus(String text) {
-                            if (!stopped) listener.onStatus(text);
-                        }
-
-                        @Override public boolean cancelled() {
-                            return stopped;
-                        }
-                    });
-        } catch (IOException e) {
+            Context ctx = context;
+            if (ctx == null) {
+                throw new IOException("нет контекста для моделей tinyasr");
+            }
+            File root = new File(ctx.getFilesDir(), BUNDLED_ROOT);
+            if (validBundled(root)) return root;
+            File tmp = new File(ctx.getFilesDir(), BUNDLED_TMP);
             delete(tmp);
-            if (stopped) return dir;
-            throw e;
-        }
-        if (!done || stopped) {
-            delete(tmp);
-            return dir;
-        }
-
-        new File(tmp, STAMP).createNewFile();
-        delete(root);
-        if (!tmp.renameTo(root)) {
-            delete(tmp);
-            throw new IOException("не удалось установить модель");
-        }
-        return new File(root, MODEL_NAME);
-    }
-
-    /**
-     * Потоково распаковать zip в dest. Возвращает false, если распаковку
-     * отменили. Защита от путей вида ../ и абсолютных путей.
-     */
-    private static boolean extract(InputStream raw, File dest, Progress progress)
-            throws IOException {
-        ZipInputStream zip = new ZipInputStream(raw);
-        byte[] buffer = new byte[65536];
-        long done = 0;
-        long lastReport = -1;
-        try {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                if (progress != null && progress.cancelled()) return false;
-                String name = entry.getName();
-                if (name == null || name.isEmpty()) continue;
-                File target = new File(dest, name);
-                String base = dest.getCanonicalPath();
-                String path = target.getCanonicalPath();
-                if (!path.equals(base) && !path.startsWith(base + File.separator)) {
-                    continue;
-                }
-                if (entry.isDirectory()) {
-                    target.mkdirs();
-                    continue;
-                }
-                File parent = target.getParentFile();
-                if (parent != null) parent.mkdirs();
-                FileOutputStream out = new FileOutputStream(target);
+            if (!tmp.mkdirs()) throw new IOException("нет места для модели tinyasr");
+            boolean ok = false;
+            try {
+                unpack(ctx, ASR_ASSET, new File(tmp, ASR_FILE), progress, "Распаковываю модель tinyasr");
+                unpack(ctx, VAD_ASSET, new File(tmp, VAD_FILE), progress, "Распаковываю VAD");
+                unpack(ctx, LID_ASSET, new File(tmp, LID_FILE), progress, "Распаковываю tinylid");
                 try {
-                    int n;
-                    while ((n = zip.read(buffer)) > 0) {
-                        if (progress != null && progress.cancelled()) return false;
-                        out.write(buffer, 0, n);
-                        done += n;
-                        long mb = done / (8L * 1024L * 1024L);
-                        if (mb != lastReport) {
-                            lastReport = mb;
-                            if (progress != null) {
-                                progress.onStatus("Распаковываю модель… "
-                                        + (done / (1024L * 1024L)) + " МБ");
-                            }
+                    new File(tmp, BUNDLED_STAMP).createNewFile();
+                } catch (IOException ignored) {
+                }
+                delete(root);
+                if (!tmp.renameTo(root)) throw new IOException("не удалось установить модель tinyasr");
+                ok = true;
+                return root;
+            } finally {
+                if (!ok) delete(tmp);
+            }
+        }
+    }
+
+    private static boolean validBundled(File dir) {
+        return dir.isDirectory()
+                && new File(dir, BUNDLED_STAMP).isFile()
+                && new File(dir, ASR_FILE).isFile()
+                && new File(dir, VAD_FILE).isFile()
+                && new File(dir, LID_FILE).isFile();
+    }
+
+    private static void unpack(Context ctx, String asset, File dest,
+                               Progress progress, String label) throws IOException {
+        InputStream raw = ctx.getAssets().open(ASSETS + "/" + asset);
+        GZIPInputStream in = new GZIPInputStream(raw, 65536);
+        long done = 0;
+        long lastMb = -1;
+        boolean ok = false;
+        try {
+            FileOutputStream out = new FileOutputStream(dest);
+            try {
+                byte[] buffer = new byte[65536];
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    if (progress != null && progress.cancelled()) {
+                        throw new IOException("распаковка отменена");
+                    }
+                    out.write(buffer, 0, n);
+                    done += n;
+                    long mb = done / (4L * 1024L * 1024L);
+                    if (mb != lastMb) {
+                        lastMb = mb;
+                        if (progress != null) {
+                            progress.onStatus(label + "… " + (done / (1024L * 1024L)) + " МБ");
                         }
                     }
-                } finally {
+                }
+            } finally {
+                try {
                     out.close();
+                } catch (Throwable ignored) {
                 }
             }
+            ok = true;
         } finally {
             try {
-                zip.close();
+                in.close();
             } catch (Throwable ignored) {
             }
+            if (!ok) delete(dest);
         }
-        return true;
     }
 
-    /** Найти папку модели Vosk внутри root (zip может содержать верхнюю папку). */
-    private static File findModelDir(File dir, int depth) {
-        if (dir == null || !dir.isDirectory() || depth < 0) return null;
-        if (isModelDir(dir)) return dir;
-        File[] items = dir.listFiles();
-        if (items == null) return null;
-        Arrays.sort(items, new Comparator<File>() {
-            @Override public int compare(File a, File b) {
-                return a.getName().compareTo(b.getName());
+    /** Общая ленивая загрузка моделей tinyasr (около 120 МБ RAM). */
+    private static long models(File asr, File vad, int bigCores) throws IOException {
+        synchronized (MODEL_LOCK) {
+            String key = asr.getAbsolutePath() + "|" + vad.getAbsolutePath();
+            if (sharedModels != 0 && key.equals(sharedModelsKey)) return sharedModels;
+            if (sharedModels != 0) {
+                TinyAsrNative.nativeFreeModels(sharedModels);
+                sharedModels = 0;
+                sharedModelsKey = null;
             }
-        });
-        for (File item : items) {
-            if (!item.isDirectory() || item.getName().startsWith(".")) continue;
-            File found = findModelDir(item, depth - 1);
-            if (found != null) return found;
+            long ptr = TinyAsrNative.nativeLoad(asr.getAbsolutePath(),
+                    vad.getAbsolutePath(), null);
+            TinyAsrNative.nativeSetThreads(ptr, Math.max(1, bigCores));
+            sharedModels = ptr;
+            sharedModelsKey = key;
+            return ptr;
         }
-        return null;
     }
 
-    private static boolean isModelDir(File dir) {
-        return new File(dir, "am/final.mdl").isFile()
-                && new File(dir, "conf/model.conf").isFile();
+    /** Общий tinylid с тем же Silero VAD. */
+    private static long lid(File lidFile, File vad) throws IOException {
+        synchronized (MODEL_LOCK) {
+            String key = lidFile.getAbsolutePath() + "|" + vad.getAbsolutePath();
+            if (sharedLid != 0 && key.equals(sharedLidKey)) return sharedLid;
+            if (sharedLid != 0) {
+                TinyAsrNative.nativeFreeLid(sharedLid);
+                sharedLid = 0;
+                sharedLidKey = null;
+            }
+            long ptr = TinyAsrNative.nativeLoadLid(lidFile.getAbsolutePath(),
+                    vad.getAbsolutePath());
+            sharedLid = ptr;
+            sharedLidKey = key;
+            return ptr;
+        }
     }
 
     private static void delete(File file) {

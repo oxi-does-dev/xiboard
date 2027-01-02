@@ -14,10 +14,9 @@ ZIPALIGN="${XB_ZIPALIGN:-zipalign}"
 APKSIGNER="${XB_APKSIGNER:-apksigner}"
 KS="${XB_KEYSTORE:-$PWD/.keys/xiboard.jks}"
 KSP="${XB_KEYSTORE_PASS:-$PWD/.keys/password.txt}"
-VOSK_JAR="$PWD/libs/vosk/classes.jar"
-JNA_JAR="$PWD/libs/jna/classes.jar"
+TINYASR_SO="$PWD/libs/tinyasr/jni/arm64-v8a/libtinyasr_jni.so"
 
-for f in "$PLATFORM" "$KS" "$KSP" "$VOSK_JAR" "$JNA_JAR"; do
+for f in "$PLATFORM" "$KS" "$KSP" "$TINYASR_SO"; do
   [ -e "$f" ] || { echo "нет $f" >&2; exit 1; }
 done
 if [ -z "$D8BIN" ] && [ ! -e "$D8JAR" ]; then
@@ -45,7 +44,7 @@ echo "== aapt2 link"
 echo "== javac"
 find src "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 if ! javac --release 11 -encoding UTF-8 \
-        -classpath "$PLATFORM:$VOSK_JAR:$JNA_JAR" \
+        -classpath "$PLATFORM" \
         -d "$OUT/classes" \
         @"$OUT/sources.txt" > "$OUT/javac.log" 2>&1; then
   grep -v "^Note:" "$OUT/javac.log" >&2 || cat "$OUT/javac.log" >&2
@@ -56,7 +55,6 @@ grep -v "^Note:" "$OUT/javac.log" || true
 
 echo "== d8"
 find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
-printf '%s\n' "$VOSK_JAR" "$JNA_JAR" >> "$OUT/classes.txt"
 if [ -n "$D8BIN" ]; then
   "$D8BIN" --release --min-api 26 --lib "$PLATFORM" --output "$OUT/dex" \
       $(cat "$OUT/classes.txt")
@@ -65,12 +63,11 @@ else
       --lib "$PLATFORM" --output "$OUT/dex" @"$OUT/classes.txt"
 fi
 
-echo "== native libs (Vosk + JNA)"
+echo "== native libs (tinyasr JNI)"
 mkdir -p "$OUT/native/lib/arm64-v8a"
-cp "$PWD/libs/vosk/jni/arm64-v8a/libvosk.so" "$OUT/native/lib/arm64-v8a/"
-cp "$PWD/libs/jna/jni/arm64-v8a/libjnidispatch.so" "$OUT/native/lib/arm64-v8a/"
+cp "$TINYASR_SO" "$OUT/native/lib/arm64-v8a/"
 (cd "$OUT/native" && zip -q -9 "$OUT/unsigned.apk" \
-    lib/arm64-v8a/libvosk.so lib/arm64-v8a/libjnidispatch.so)
+    lib/arm64-v8a/libtinyasr_jni.so)
 
 echo "== package dex"
 DEXES=()

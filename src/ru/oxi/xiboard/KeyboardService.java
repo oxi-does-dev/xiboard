@@ -13,7 +13,9 @@ import android.content.res.Configuration;
 import android.content.SharedPreferences;
 import android.database.ContentObserver;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 
 import android.media.AudioManager;
 import android.net.Uri;
@@ -29,8 +31,10 @@ import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
@@ -63,9 +67,25 @@ public class KeyboardService extends InputMethodService
     private SharedPreferences sp;
     private Words words;
     private KeyboardView keyboard;
-    private FrameLayout root;
+    private RootFrame root;
+    private FrameLayout keyboardPanel;
+    private FrameLayout.LayoutParams panelLp;
     private LinearLayout column;
     private FrameLayout.LayoutParams columnLp;
+    private LinearLayout floatBar;
+    private TextView floatBarGrip;
+    private TextView floatBarDock;
+    private TextView resizeHandle;
+    private boolean floatingNow;
+    private int liveFloatW = Prefs.FLOAT_W_DEFAULT, liveFloatH = Prefs.FLOAT_H_DEFAULT;
+    private int liveFloatX = Prefs.FLOAT_X_DEFAULT, liveFloatY = Prefs.FLOAT_Y_DEFAULT;
+    private boolean draggingFloat;
+    private boolean resizingFloat;
+    private float dragDownRawX, dragDownRawY;
+    private int dragStartLeft, dragStartTop;
+    private int dragStartFloatW, dragStartFloatH;
+    private int dragStartPanelH;
+    private int floatAnchorLeft, floatAnchorTop;
     private LinearLayout strip;
     private LinearLayout clipPanel;
     private LinearLayout clipList;
@@ -144,9 +164,36 @@ public class KeyboardService extends InputMethodService
                 }
             };
 
+    /** Корневой контейнер: в плавающем режиме занимает весь экран. */
+    private static final class RootFrame extends FrameLayout {
+        boolean fillHeight;
+
+        RootFrame(Context context) {
+            super(context);
+        }
+
+        void setFillHeight(boolean fill) {
+            if (fillHeight != fill) {
+                fillHeight = fill;
+                requestLayout();
+            }
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            if (fillHeight && MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
+                int h = MeasureSpec.getSize(heightSpec);
+                super.onMeasure(widthSpec,
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+            } else {
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        }
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
+        makeWindowTransparent();
         sp = Prefs.of(this);
         sp.registerOnSharedPreferenceChangeListener(this);
         VoiceBus.setListener(this);
@@ -186,17 +233,100 @@ public class KeyboardService extends InputMethodService
         return false;
     }
 
+    @Override public void onConfigureWindow(Window win, boolean isFullscreen,
+                                            boolean isCandidatesOnly) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly);
+        if (isCandidatesOnly) return;
+        boolean floating = Prefs.b(this, Prefs.FLOAT, false);
+        if (win != null) {
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    floating ? ViewGroup.LayoutParams.MATCH_PARENT
+                            : ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    /**
+     * Плавающая клавиатура рисуется в полноэкранном прозрачном окне,
+     * но касания принимает только внутри своей панели — остальное
+     * проходит в приложение, а само приложение не сжимается.
+     */
+    @Override public void onComputeInsets(Insets outInsets) {
+        super.onComputeInsets(outInsets);
+        if (!floatingNow || root == null || keyboardPanel == null) return;
+        int h = 0;
+        try {
+            if (getWindow() != null && getWindow().getWindow() != null) {
+                h = getWindow().getWindow().getDecorView().getHeight();
+            }
+        } catch (Throwable ignored) {
+        }
+        if (h <= 0 && root != null) h = root.getHeight();
+        if (h <= 0) h = getResources().getDisplayMetrics().heightPixels;
+        outInsets.contentTopInsets = h;
+        outInsets.visibleTopInsets = h;
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION;
+        int pw = keyboardPanel.getWidth();
+        int ph = keyboardPanel.getHeight();
+        if (pw > 0 && ph > 0) {
+            int[] loc = new int[2];
+            keyboardPanel.getLocationInWindow(loc);
+            outInsets.touchableRegion.set(loc[0], loc[1],
+                    loc[0] + pw, loc[1] + ph);
+        } else {
+            outInsets.touchableRegion.setEmpty();
+        }
+    }
+
+    /** Окно IME прозрачное: фон рисует только панель клавиатуры. */
+    private void makeWindowTransparent() {
+        try {
+            if (getWindow() == null || getWindow().getWindow() == null) return;
+            getWindow().getWindow().setBackgroundDrawable(
+                    new ColorDrawable(Color.TRANSPARENT));
+            getWindow().getWindow().getDecorView()
+                    .setBackgroundColor(Color.TRANSPARENT);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void buildRoot() {
-        root = new FrameLayout(this);
-        root.setBackgroundColor(theme.bg);
+        root = new RootFrame(this);
+        root.setBackgroundColor(Color.TRANSPARENT);
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                if (floatingNow) updateFloatingMargins();
+            }
+        });
+
+        keyboardPanel = new FrameLayout(this);
+        keyboardPanel.setBackgroundColor(theme.bg);
+        panelLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        root.addView(keyboardPanel, panelLp);
+        keyboardPanel.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                if (floatingNow) {
+                    updateFloatingMargins();
+                    if (root != null) root.requestLayout();
+                }
+            }
+        });
 
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         columnLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM);
-        root.addView(column, columnLp);
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        keyboardPanel.addView(column, columnLp);
+
+        floatBar = buildFloatBar();
+        column.addView(floatBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(26)));
+        floatBar.setVisibility(View.GONE);
 
         strip = new LinearLayout(this);
         strip.setOrientation(LinearLayout.HORIZONTAL);
@@ -214,7 +344,7 @@ public class KeyboardService extends InputMethodService
 
         clipPanel = buildClipPanel();
         clipPanel.setVisibility(View.GONE);
-        root.addView(clipPanel, new FrameLayout.LayoutParams(
+        keyboardPanel.addView(clipPanel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -234,7 +364,7 @@ public class KeyboardService extends InputMethodService
             }
         });
         emojiPanel.setVisibility(View.GONE);
-        root.addView(emojiPanel, new FrameLayout.LayoutParams(
+        keyboardPanel.addView(emojiPanel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -246,23 +376,272 @@ public class KeyboardService extends InputMethodService
                 hideChoicePanel();
             }
         });
-        root.addView(choicePanel, new FrameLayout.LayoutParams(
+        keyboardPanel.addView(choicePanel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         voicePanel = buildVoicePanel();
         voicePanel.setVisibility(View.GONE);
-        root.addView(voicePanel, new FrameLayout.LayoutParams(
+        keyboardPanel.addView(voicePanel, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         altBar = new AltBarView(this);
         altBar.setVisibility(View.GONE);
-        root.addView(altBar, new FrameLayout.LayoutParams(
+        keyboardPanel.addView(altBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44), Gravity.TOP));
 
         stripKey = null;
         applyConfig();
+    }
+
+    /** Верхняя плашка плавающей клавиатуры: перетаскивание и возврат вниз. */
+    private LinearLayout buildFloatBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), 0, dp(4), 0);
+        bar.setBackgroundColor(theme.special);
+        bar.setClickable(true);
+
+        floatBarGrip = Ui.text(this, "\u283F  \u041F\u0435\u0440\u0435\u0442\u0430\u0449\u0438\u0442\u044C",
+                11, theme.muted, true);
+        floatBarGrip.setSingleLine(true);
+        floatBarGrip.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(floatBarGrip, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        resizeHandle = buildResizeHandle();
+        bar.addView(resizeHandle, new LinearLayout.LayoutParams(
+                dp(30), ViewGroup.LayoutParams.MATCH_PARENT));
+
+        floatBarDock = Ui.pill(this, "\u0417\u0430\u043A\u0440\u0435\u043F\u0438\u0442\u044C",
+                theme, false);
+        floatBarDock.setTextSize(11);
+        floatBarDock.setSingleLine(true);
+        floatBarDock.setPadding(dp(8), dp(3), dp(8), dp(3));
+        floatBarDock.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                draggingFloat = false;
+                resizingFloat = false;
+                sp.edit().putBoolean(Prefs.FLOAT, false).apply();
+            }
+        });
+        bar.addView(floatBarDock);
+
+        bar.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                return onFloatBarTouch(v, e);
+            }
+        });
+        return bar;
+    }
+
+    /** Ручка в верхней плашке: потянуть вправо/вниз — увеличить клавиатуру. */
+    private TextView buildResizeHandle() {
+        TextView handle = new TextView(this);
+        handle.setText("\u2198");
+        handle.setTextSize(17);
+        handle.setGravity(Gravity.CENTER);
+        handle.setClickable(true);
+        handle.setTextColor(theme.accent);
+        handle.setContentDescription("\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0440\u0430\u0437\u043C\u0435\u0440");
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                return onResizeTouch(v, e);
+            }
+        });
+        return handle;
+    }
+
+    private boolean onFloatBarTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                draggingFloat = true;
+                dragDownRawX = e.getRawX();
+                dragDownRawY = e.getRawY();
+                dragStartLeft = keyboardPanel.getLeft();
+                dragStartTop = keyboardPanel.getTop();
+                disallowIntercept(v, true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!draggingFloat) return true;
+                int dx = Math.round(e.getRawX() - dragDownRawX);
+                int dy = Math.round(e.getRawY() - dragDownRawY);
+                moveFloatingPanel(dragStartLeft + dx, dragStartTop + dy);
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (draggingFloat) {
+                    draggingFloat = false;
+                    disallowIntercept(v, false);
+                    saveFloatPosition();
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private boolean onResizeTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                resizingFloat = true;
+                dragDownRawX = e.getRawX();
+                dragDownRawY = e.getRawY();
+                dragStartFloatW = liveFloatW;
+                dragStartFloatH = liveFloatH;
+                dragStartPanelH = Math.max(1, keyboardPanel.getHeight());
+                floatAnchorLeft = keyboardPanel.getLeft();
+                floatAnchorTop = keyboardPanel.getTop();
+                disallowIntercept(v, true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!resizingFloat) return true;
+                int rw = root != null && root.getWidth() > 0
+                        ? root.getWidth()
+                        : Math.max(1, getResources().getDisplayMetrics().widthPixels);
+                int dx = Math.round(e.getRawX() - dragDownRawX);
+                int dy = Math.round(e.getRawY() - dragDownRawY);
+                int nw = Prefs.clamp(dragStartFloatW
+                        + Math.round(dx * 100f / Math.max(1, rw)),
+                        Prefs.FLOAT_W_MIN, Prefs.FLOAT_W_MAX);
+                int nh = Prefs.clamp(dragStartFloatH
+                        + Math.round(dy * 100f / Math.max(1, dragStartPanelH)),
+                        Prefs.FLOAT_H_MIN, Prefs.FLOAT_H_MAX);
+                if (nw != liveFloatW || nh != liveFloatH) {
+                    liveFloatW = nw;
+                    liveFloatH = nh;
+                    applyFloatingGeometry();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (resizingFloat) {
+                    resizingFloat = false;
+                    disallowIntercept(v, false);
+                    saveFloatSize();
+                    saveFloatPosition();
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static void disallowIntercept(View v, boolean disallow) {
+        if (v != null && v.getParent() != null) {
+            v.getParent().requestDisallowInterceptTouchEvent(disallow);
+        }
+    }
+
+    private void moveFloatingPanel(int left, int top) {
+        if (root == null || panelLp == null || keyboardPanel == null) return;
+        int edge = dp(4);
+        int rw = root.getWidth();
+        int rh = root.getHeight();
+        int pw = keyboardPanel.getWidth();
+        int ph = keyboardPanel.getHeight();
+        int maxX = Math.max(0, rw - pw - 2 * edge);
+        int maxY = Math.max(0, rh - ph - 2 * edge);
+        int x = Prefs.clamp(left, edge, edge + maxX);
+        int y = Prefs.clamp(top, edge, edge + maxY);
+        panelLp.leftMargin = x;
+        panelLp.topMargin = y;
+        liveFloatX = maxX > 0
+                ? Prefs.clamp(Math.round((x - edge) * 1000f / maxX), 0, 1000)
+                : 500;
+        liveFloatY = maxY > 0
+                ? Prefs.clamp(Math.round((y - edge) * 1000f / maxY), 0, 1000)
+                : 500;
+        keyboardPanel.setLayoutParams(panelLp);
+        root.requestLayout();
+    }
+
+    private void saveFloatPosition() {
+        if (sp == null) return;
+        sp.edit()
+                .putInt(Prefs.FLOAT_X, liveFloatX)
+                .putInt(Prefs.FLOAT_Y, liveFloatY)
+                .apply();
+    }
+
+    private void saveFloatSize() {
+        if (sp == null) return;
+        sp.edit()
+                .putInt(Prefs.FLOAT_W, liveFloatW)
+                .putInt(Prefs.FLOAT_H, liveFloatH)
+                .apply();
+    }
+
+    /** Пересчитать отступы плавающей панели по сохранённым долям. */
+    private void updateFloatingMargins() {
+        if (!floatingNow || root == null || keyboardPanel == null || panelLp == null) {
+            return;
+        }
+        int rw = root.getWidth();
+        int rh = root.getHeight();
+        int pw = keyboardPanel.getWidth();
+        int ph = keyboardPanel.getHeight();
+        if (rw <= 0 || rh <= 0 || pw <= 0 || ph <= 0) return;
+        int edge = dp(4);
+        int maxX = Math.max(0, rw - pw - 2 * edge);
+        int maxY = Math.max(0, rh - ph - 2 * edge);
+        int x, y;
+        if (resizingFloat) {
+            // При изменении размера держим левый верхний угол на месте,
+            // а долю положения пересчитываем от фактических координат.
+            x = Prefs.clamp(floatAnchorLeft, edge, edge + maxX);
+            y = Prefs.clamp(floatAnchorTop, edge, edge + maxY);
+            liveFloatX = maxX > 0
+                    ? Prefs.clamp(Math.round((x - edge) * 1000f / maxX), 0, 1000)
+                    : 500;
+            liveFloatY = maxY > 0
+                    ? Prefs.clamp(Math.round((y - edge) * 1000f / maxY), 0, 1000)
+                    : 500;
+        } else {
+            x = edge + Math.round(maxX * liveFloatX / 1000f);
+            y = edge + Math.round(maxY * liveFloatY / 1000f);
+        }
+        if (panelLp.leftMargin != x || panelLp.topMargin != y) {
+            panelLp.leftMargin = x;
+            panelLp.topMargin = y;
+            keyboardPanel.setLayoutParams(panelLp);
+        }
+    }
+
+    /** Применить ширину/высоту плавающей клавиатуры без пересборки рядов. */
+    private void applyFloatingGeometry() {
+        if (!floatingNow || keyboardPanel == null) return;
+        Prefs.Look base = Prefs.look(this);
+        Prefs.Look look = base.scaledHeight(liveFloatH);
+        if (strip != null) {
+            strip.setBackgroundColor(theme.strip);
+            ViewGroup.LayoutParams lp = strip.getLayoutParams();
+            if (lp != null) {
+                lp.height = dp(look.stripHeight);
+                strip.setLayoutParams(lp);
+            }
+        }
+        if (altBar != null) {
+            altBarHeightPx = dp(look.stripHeight);
+            ViewGroup.LayoutParams lp = altBar.getLayoutParams();
+            if (lp != null) {
+                lp.height = altBarHeightPx;
+                altBar.setLayoutParams(lp);
+            }
+            altBar.configure(theme, look.textScale);
+        }
+        if (keyboard != null) keyboard.configure(theme, look);
+        applyPanelLayout();
+        if (root != null) root.requestLayout();
+        if (keyboardPanel != null) {
+            keyboardPanel.post(new Runnable() {
+                @Override public void run() {
+                    updateFloatingMargins();
+                }
+            });
+        }
     }
 
     private LinearLayout buildClipPanel() {
@@ -740,7 +1119,7 @@ public class KeyboardService extends InputMethodService
                     }
                 });
             }
-        }, Prefs.b(this, Prefs.VOICE_CONTINUOUS, true));
+        }, Prefs.b(this, Prefs.VOICE_CONTINUOUS, true), lang);
         voice.start();
     }
 
@@ -1468,9 +1847,52 @@ public class KeyboardService extends InputMethodService
 
     private void applyConfig() {
         theme = Prefs.uiTheme(this);
-        Prefs.Look look = Prefs.look(this);
+        Prefs.Look base = Prefs.look(this);
         lang = normalizeLang(Prefs.lang(this));
-        if (root != null) root.setBackgroundColor(theme.bg);
+        floatingNow = Prefs.b(this, Prefs.FLOAT, false) && keyboardPanel != null;
+        if (floatingNow) {
+            if (!resizingFloat) {
+                liveFloatW = Prefs.floatWidth(this);
+                liveFloatH = Prefs.floatHeight(this);
+            }
+            if (!draggingFloat && !resizingFloat) {
+                liveFloatX = Prefs.floatX(this);
+                liveFloatY = Prefs.floatY(this);
+            }
+        } else {
+            liveFloatW = Prefs.floatWidth(this);
+            liveFloatH = Prefs.floatHeight(this);
+            liveFloatX = Prefs.floatX(this);
+            liveFloatY = Prefs.floatY(this);
+        }
+        Prefs.Look look = floatingNow ? base.scaledHeight(liveFloatH) : base;
+        if (root != null) {
+            root.setBackgroundColor(floatingNow ? Color.TRANSPARENT : theme.bg);
+            root.setFillHeight(floatingNow);
+        }
+        if (keyboardPanel != null) {
+            if (floatingNow) {
+                keyboardPanel.setBackground(Ui.rounded(this, theme.bg,
+                        theme.border, 2, 1));
+            } else {
+                keyboardPanel.setBackgroundColor(theme.bg);
+            }
+            keyboardPanel.setElevation(floatingNow ? dp(8) : 0f);
+        }
+        if (floatBar != null) {
+            floatBar.setVisibility(floatingNow ? View.VISIBLE : View.GONE);
+            floatBar.setBackgroundColor(theme.special);
+            if (floatBarGrip != null) floatBarGrip.setTextColor(theme.muted);
+            if (floatBarDock != null) {
+                floatBarDock.setTextColor(theme.text);
+                floatBarDock.setBackground(Ui.rounded(this, theme.key,
+                        theme.border, 2, 1));
+            }
+        }
+        if (resizeHandle != null) {
+            resizeHandle.setVisibility(floatingNow ? View.VISIBLE : View.GONE);
+            resizeHandle.setTextColor(theme.accent);
+        }
         if (strip != null) {
             strip.setBackgroundColor(theme.strip);
             ViewGroup.LayoutParams lp = strip.getLayoutParams();
@@ -1495,7 +1917,8 @@ public class KeyboardService extends InputMethodService
             altBar.configure(theme, look.textScale);
         }
         if (keyboard != null) keyboard.configure(theme, look);
-        applyHand();
+        applyPanelLayout();
+        updateWindowLayout();
         registerScreenshotObserver();
         stripKey = null;
         rebuildRows();
@@ -1503,33 +1926,63 @@ public class KeyboardService extends InputMethodService
         if (clipPanelShown) refreshClipPanel();
     }
 
-    /** Одна рука: клавиатура прижимается влево или вправо и становится уже. */
-    private void applyHand() {
-        if (column == null || columnLp == null) return;
-        int hand = Prefs.hand(this);
+    /** Ширина и положение панели: внизу, у одной руки или плавающая. */
+    private void applyPanelLayout() {
+        if (keyboardPanel == null || panelLp == null) return;
         int width = getResources().getDisplayMetrics().widthPixels;
+        if (floatingNow) {
+            int rw = root != null && root.getWidth() > 0 ? root.getWidth() : width;
+            if (rw <= 0) rw = width;
+            int edge = dp(4);
+            int pw = Math.round(rw * liveFloatW / 100f);
+            int maxW = Math.max(dp(160), rw - 2 * edge);
+            pw = Math.max(dp(160), Math.min(pw, maxW));
+            panelLp.width = pw;
+            panelLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            panelLp.gravity = Gravity.TOP | Gravity.LEFT;
+            keyboardPanel.setLayoutParams(panelLp);
+            if (root != null) root.requestLayout();
+            keyboardPanel.post(new Runnable() {
+                @Override public void run() {
+                    updateFloatingMargins();
+                }
+            });
+            return;
+        }
+        int hand = Prefs.hand(this);
         if (hand == 0) {
-            columnLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            columnLp.gravity = Gravity.BOTTOM;
+            panelLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            panelLp.gravity = Gravity.BOTTOM;
         } else {
-            int w = width * Prefs.handWidth(this) / 100;
-            columnLp.width = Math.max(dp(240), w);
-            columnLp.gravity = Gravity.BOTTOM
+            int w = Math.max(dp(240), width * Prefs.handWidth(this) / 100);
+            panelLp.width = Math.min(width, w);
+            panelLp.gravity = Gravity.BOTTOM
                     | (hand == 1 ? Gravity.LEFT : Gravity.RIGHT);
         }
-        column.setLayoutParams(columnLp);
-        // Полоса вариантов должна совпадать по ширине и стороне с клавиатурой,
-        // иначе в режиме одной руки координаты пальца и плиток разъедутся.
-        if (altBar != null) {
-            ViewGroup.LayoutParams raw = altBar.getLayoutParams();
-            if (raw instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams alp = (FrameLayout.LayoutParams) raw;
-                alp.width = columnLp.width;
-                alp.gravity = Gravity.TOP | Gravity.LEFT;
-                altBar.setLayoutParams(alp);
-            }
-            placeAltBar();
+        panelLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        panelLp.leftMargin = 0;
+        panelLp.rightMargin = 0;
+        panelLp.topMargin = 0;
+        panelLp.bottomMargin = 0;
+        keyboardPanel.setLayoutParams(panelLp);
+        placeAltBar();
+    }
+
+    private void updateWindowLayout() {
+        try {
+            if (getWindow() == null || getWindow().getWindow() == null) return;
+            makeWindowTransparent();
+            getWindow().getWindow().setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    floatingNow ? ViewGroup.LayoutParams.MATCH_PARENT
+                            : ViewGroup.LayoutParams.WRAP_CONTENT);
+        } catch (Throwable ignored) {
         }
+    }
+
+    /** Одна рука: клавиатура прижимается влево или вправо и становится уже. */
+    private void applyHand() {
+        applyPanelLayout();
     }
 
     /**
@@ -1544,7 +1997,7 @@ public class KeyboardService extends InputMethodService
                 ? altAnchorBottom : 0f;
         float y = column.getTop() + keyboard.getTop() + bottom - h;
         if (y < 0f) y = 0f;
-        altBar.setTranslationX(column.getLeft());
+        altBar.setTranslationX(0f);
         altBar.setTranslationY(y);
     }
 
@@ -1623,6 +2076,8 @@ public class KeyboardService extends InputMethodService
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        draggingFloat = false;
+        resizingFloat = false;
         privateField = false;
         autoCapField = true;
         clearCountryTail();
